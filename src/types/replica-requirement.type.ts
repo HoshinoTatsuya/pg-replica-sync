@@ -1,8 +1,8 @@
 import type { WalPosition } from './wal-position.type';
 
 /**
- * Что требуется от реплики для этого чтения: догнать позицию токена или (без
- * токена) не отставать от мастера больше потолка.
+ * What is required from a replica for this read: catch up with the token position or (without
+ * a token) not lag behind the primary more than the ceiling.
  */
 export type ReplicaRequirement =
   | { readonly kind: 'position'; readonly position: WalPosition }

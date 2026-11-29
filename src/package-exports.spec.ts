@@ -2,10 +2,10 @@ import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 
 /**
- * Карта exports — граница API: файл dist вне неё недоступен потребителю.
- * Каждый вход ведёт в существующий модуль исходников, typesVersions зеркалит
- * подпути для moduleResolution node10 (он exports не читает), а вход корня
- * совпадает с main/types для тех, кто читает только их.
+ * The exports map is the API boundary: a dist file outside it is unavailable to the consumer.
+ * Each entry leads to an existing source module, typesVersions mirrors
+ * the subpaths for moduleResolution node10 (it does not read exports), and the root entry
+ * equals main/types for those who read only them.
  */
 const ROOT = join(__dirname, '..');
 const manifest = JSON.parse(readFileSync(join(ROOT, 'package.json'), 'utf8')) as {
@@ -21,10 +21,10 @@ interface Conditions {
   default: string;
 }
 
-/** Условия входа: одни (`types`/`default`) или раздельные для import (`.d.mts`) и require (`.d.ts`). */
+/** The conditions of an entry: one set (`types`/`default`) or separate ones for import (`.d.mts`) and require (`.d.ts`). */
 const conditionsOf = (target: unknown): Conditions[] => {
   if (typeof target !== 'object' || target === null) {
-    throw new Error(`вход без условий: ${String(target)}`);
+    throw new Error(`an entry without conditions: ${String(target)}`);
   }
   const record = target as Record<string, Conditions>;
   return 'import' in record
@@ -32,14 +32,14 @@ const conditionsOf = (target: unknown): Conditions[] => {
     : [target as Conditions];
 };
 
-describe('карта exports пакета', () => {
-  it('входы — ровно корень, объявленные подпути и package.json', () => {
+describe('the package exports map', () => {
+  it('the entries are exactly the root, the declared subpaths and package.json', () => {
     expect(Object.keys(manifest.exports).sort()).toEqual(
       ['.', './package.json', ...SUBPATHS.map((name) => `./${name}`)].sort(),
     );
   });
 
-  it('каждый вход ведёт в существующий модуль исходников; корень совпадает с main/types', () => {
+  it('each entry leads to an existing source module; the root equals main/types', () => {
     const targets = Object.entries(manifest.exports).filter(([key]) => key !== './package.json');
     for (const [, target] of targets) {
       for (const conditions of conditionsOf(target)) {
@@ -54,7 +54,7 @@ describe('карта exports пакета', () => {
     expect(targets.length).toBe(1 + SUBPATHS.length);
   });
 
-  it('typesVersions зеркалит подпути', () => {
+  it('typesVersions mirrors the subpaths', () => {
     const mirrored = manifest.typesVersions?.['*'] ?? {};
     expect(Object.keys(mirrored).sort()).toEqual([...SUBPATHS].sort());
     for (const name of SUBPATHS) {

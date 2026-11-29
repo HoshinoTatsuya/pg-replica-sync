@@ -12,9 +12,9 @@ import { SPEC_SECRET } from './testing/spec-secret';
 import { waitForReplicas } from './testing/wait-for-replicas';
 
 /**
- * Чтение без токена: реплика, только если её отставание от позиции вставки
- * мастера в потолке. Отставание — настоящее: задержка применения коммитов на
- * обеих репликах и переключение WAL-сегмента на мастере (+16 МБ позиции).
+ * A read without a token: a replica only if its lag behind the primary insert
+ * position is within the ceiling. The lag is real: an apply delay of commits on
+ * both replicas and a WAL segment switch on the primary (+16 MB of position).
  */
 jest.setTimeout(60_000);
 
@@ -59,8 +59,8 @@ afterEach(async () => {
   await Promise.all(routers.splice(0).map((router) => router.close()));
 });
 
-describe('чтение без токена: потолок отставания', () => {
-  it('реплики догнали — реплика; отстали больше потолка — мастер, но только после потолка кэша', async () => {
+describe('a read without a token: the lag ceiling', () => {
+  it('the replicas caught up — a replica; they lag more than the ceiling — the primary, but only after the cache ceiling', async () => {
     const router = makeRouter();
     const fresh = await router.route();
     expect(fresh.role).toBe(NODE_ROLE.replica);
@@ -73,7 +73,7 @@ describe('чтение без токена: потолок отставания'
     await adminQuery(env.primary, `INSERT INTO ${table} (id) VALUES (1)`);
     await adminQuery(env.primary, 'SELECT pg_switch_wal()');
 
-    // В пределах потолка кэша решение — по снятому состоянию: зондов нет.
+    // Within the cache ceiling the decision is by the taken state: there are no probes.
     const cached = await router.route();
     expect(cached.role).toBe(NODE_ROLE.replica);
     expect(router.stats().probes.ok).toBe(probesBefore);
@@ -93,11 +93,11 @@ describe('чтение без токена: потолок отставания'
       expect(typeof value).toBe('number');
       expect(value).toBeGreaterThan(MAX_LAG);
     }
-    // Счётчики сериализуются как есть (прежде bigint ронял JSON.stringify).
+    // The counters are serialized as is (previously bigint failed JSON.stringify).
     expect(JSON.parse(JSON.stringify(router.stats()))).toEqual(router.stats());
   });
 
-  it('одна реплика отстала — без токена каждое чтение на другую', async () => {
+  it('one replica lags — without a token each read goes to the other one', async () => {
     const router = makeRouter();
     await setApplyDelay(env.replica2, '1h');
     await adminQuery(env.primary, `INSERT INTO ${table} (id) VALUES (2)`);
@@ -112,7 +112,7 @@ describe('чтение без токена: потолок отставания'
     expect(nodes).toEqual(['r1', 'r1', 'r1', 'r1', 'r1', 'r1']);
   });
 
-  it('позицию мастера определить не смогли — мастер, а не «реплика без потолка»', async () => {
+  it('the primary position could not be determined — the primary, not "a replica without a ceiling"', async () => {
     const router = makeRouter(`postgres://app:app@127.0.0.1:${await closedPort()}/postgres`);
     const decision = await router.route();
     expect(decision.role).toBe(NODE_ROLE.primary);

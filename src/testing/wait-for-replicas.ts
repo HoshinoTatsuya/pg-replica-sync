@@ -2,10 +2,10 @@ import { reachablePrimaryLsn } from './reachable-primary-lsn';
 import { waitForReplay } from './wait-for-replay';
 
 /**
- * Реплики воспроизвели всё, что мастер записал к моменту вызова (маркер и
- * достижимая позиция — `reachablePrimaryLsn`). Позиция токена, выданного
- * раньше, тоже пройдена: позиция вставки монотонна, маркер записан после
- * токена; токен, выданный сразу после, равен этой позиции.
+ * The replicas replayed everything the primary wrote by the moment of the call (a marker and
+ * a reachable position — `reachablePrimaryLsn`). The position of a token issued
+ * earlier is passed too: the insert position is monotonic, the marker is written after the
+ * token; a token issued right after equals this position.
  */
 export async function waitForReplicas(primaryUrl: string, replicaUrls: readonly string[]): Promise<void> {
   const target = await reachablePrimaryLsn(primaryUrl);

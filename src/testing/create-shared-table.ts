@@ -4,8 +4,8 @@ import { adminQuery } from './admin-query';
 import { waitForReplicas } from './wait-for-replicas';
 
 /**
- * Таблица спеки на мастере с правами роли приложения; возвращается, когда
- * DDL воспроизведён на перечисленных репликах.
+ * A spec table on the primary with privileges for the application role; returns when
+ * the DDL is replayed on the listed replicas.
  */
 export async function createSharedTable(primaryUrl: string, replicaUrls: readonly string[]): Promise<string> {
   const table = `t_${randomUUID().replaceAll('-', '').slice(0, 16)}`;

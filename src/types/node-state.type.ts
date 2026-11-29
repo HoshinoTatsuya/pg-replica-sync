@@ -1,31 +1,31 @@
 /**
- * Что зонд узнал об узле. `null` — «не смогли определить»: решение по такому
- * полю — исключение реплики, а не допуск.
+ * What the probe learned about a node. `null` means "could not determine": a decision by such a
+ * field is an exclusion of the replica, not an admission.
  */
 export interface NodeState {
   readonly inRecovery: boolean;
   readonly systemId: string | null;
   /**
-   * Экземпляр сервера: `system_identifier` и момент старта postmaster. Меняется
-   * при каждом перезапуске — состояние, снятое до него, к узлу больше не относится.
+   * The server instance: `system_identifier` and the postmaster start moment. It changes
+   * on every restart — a state taken before it no longer applies to the node.
    */
   readonly instance: string | null;
-  /** Реплика: позиция воспроизведения; мастер: null. */
+  /** Replica: the replay position; primary: null. */
   readonly replayLsn: bigint | null;
-  /** Мастер: позиция вставки; реплика: null. */
+  /** Primary: the insert position; replica: null. */
   readonly insertLsn: bigint | null;
   /**
-   * Мастер: позиция для токена — позиция вставки, а если она стоит сразу за
-   * заголовком страницы WAL (записи на странице ещё нет), то граница страницы:
-   * конец последней записи, который реплика воспроизводит. Не определилась
-   * раскладка WAL — позиция вставки как есть. Реплика: null.
+   * Primary: the position for a token — the insert position, and if it stands right after
+   * a WAL page header (there is no record on the page yet), the page boundary:
+   * the end of the last record, which the replica replays. If the WAL layout was not
+   * determined — the insert position as is. Replica: null.
    */
   readonly tokenLsn: bigint | null;
   readonly timeline: number | null;
-  /** Реплика: пауза запрошена или действует; мастер: false. */
+  /** Replica: a pause is requested or in effect; primary: false. */
   readonly paused: boolean;
-  /** Роль зонда видит `pg_stat_wal_receiver`. */
+  /** The probe role sees `pg_stat_wal_receiver`. */
   readonly hasStatsPrivilege: boolean;
-  /** У соединения зонда открыта транзакция с записью (номер транзакции выдан, COMMIT не прошёл). */
+  /** The probe connection has an open transaction with a write (a transaction number is assigned, COMMIT did not go through). */
   readonly writePending: boolean;
 }

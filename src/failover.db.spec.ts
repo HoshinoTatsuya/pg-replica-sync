@@ -14,15 +14,15 @@ import { waitForReplicas } from './testing/wait-for-replicas';
 import { TokenCodec } from './token-codec';
 
 /**
- * Промоция на настоящей репликации: третья реплика (расходная) становится
- * мастером новой линии времени (`pg_promote`), первая продолжает следовать за
- * исходным мастером. Спеки идут по порядку: вторая опирается на промоцию из первой.
+ * A promotion on a real replication: the third (expendable) replica becomes
+ * the primary of a new timeline (`pg_promote`), the first one keeps following the
+ * original primary. The specs go in order: the second relies on the promotion from the first.
  *
- * Повторный прогон на ТОЙ ЖЕ топологии (своя топология, мутационный прогон):
- * третья реплика уже мастер линии 2, а вернуть её в реплики SQL не умеет. Тогда
- * первая спека вместо «до промоции r3 годится» утверждает это известное
- * состояние (не в recovery, линия 2), а дальнейшие утверждения те же: прогон
- * зелёный на исправном коде и при повторе, а не красный на любом коде.
+ * A repeated run on THE SAME topology (an own topology, a mutation run):
+ * the third replica is already the primary of timeline 2, and SQL cannot turn it back into a replica. Then
+ * the first spec, instead of "before the promotion r3 fits", asserts this known
+ * state (not in recovery, timeline 2), and the further assertions are the same: the run is
+ * green on correct code and on a repeat, not red on any code.
  */
 jest.setTimeout(90_000);
 
@@ -36,12 +36,12 @@ const APP = {
 
 let table: string;
 let now = 0;
-/** Третья реплика ещё реплика (первый прогон на топологии), а не мастер от прошлого прогона. */
+/** The third replica is still a replica (the first run on the topology), not a primary from a previous run. */
 let replica3Fresh = false;
 const routers: ReplicaRouter<string>[] = [];
 const pools: Pool[] = [];
 
-/** Пул узла под ролью приложения: токен после COMMIT, который уже вернулся. */
+/** A pool of the node under the application role: a token after a COMMIT that has already returned. */
 const executor = (url: string): Pool => {
   const created = new Pool({ connectionString: url, max: 1 });
   created.on('error', () => undefined);
@@ -66,7 +66,7 @@ const makeRouter = (
 const positionOf = (token: string) => {
   const decoded = new TokenCodec([SECRET]).decode(token);
   if (decoded.kind !== 'position') {
-    throw new Error(`токен без позиции: ${decoded.kind}`);
+    throw new Error(`a token without a position: ${decoded.kind}`);
   }
   return decoded.position;
 };
@@ -85,8 +85,8 @@ afterAll(async () => {
   await Promise.all(pools.splice(0).map((created) => created.end()));
 });
 
-describe('failover: реплика стала мастером', () => {
-  it('pg_promote — узел перестаёт считаться репликой (promoted) и с токеном, и без', async () => {
+describe('failover: a replica became the primary', () => {
+  it('pg_promote — the node stops counting as a replica (promoted) both with a token and without', async () => {
     const router = makeRouter({ name: 'primary', connection: APP.primary }, [
       { name: 'r1', connection: APP.r1 },
       { name: 'r3', connection: APP.r3 },
@@ -100,7 +100,7 @@ describe('failover: реплика стала мастером', () => {
       const [promoted] = await adminQuery<{ ok: boolean }>(env.replica3, 'SELECT pg_promote(true, 60) AS ok');
       expect(promoted?.ok).toBe(true);
     } else {
-      // Повторный прогон: r3 промотирована прошлым — утверждается это состояние.
+      // A repeated run: r3 was promoted by the previous one — this state is asserted.
       const [state] = await adminQuery<{ recovery: boolean; tli: string }>(
         env.replica3,
         'SELECT pg_is_in_recovery() AS recovery, substr(pg_walfile_name(pg_current_wal_insert_lsn()), 1, 8) AS tli',
@@ -116,21 +116,21 @@ describe('failover: реплика стала мастером', () => {
     }
   });
 
-  it('токен новой линии времени: реплика старой линии с БОЛЬШЕЙ позицией — не «догнала», а мастер', async () => {
-    // Новый мастер (r3, линия 2) — запись и токен.
+  it('a token of the new timeline: a replica of the old timeline with a GREATER position has not "caught up", the primary', async () => {
+    // The new primary (r3, timeline 2) — a write and a token.
     const promotedRouter = makeRouter({ name: 'r3', connection: APP.r3 }, [
       { name: 'r1', connection: APP.r1 },
     ]);
-    // Своя таблица на новом мастере: при повторном прогоне таблица спеки создана после
-    // промоции и до r3 не доходит.
+    // An own table on the new primary: on a repeated run the spec table is created after
+    // the promotion and does not reach r3.
     const tl2Table = await createSharedTable(env.replica3, []);
     await adminQuery(env.replica3, `INSERT INTO ${tl2Table} (id) VALUES (2)`);
     const tokenTl2 = await promotedRouter.issueToken(executor(APP.r3));
     const position = positionOf(tokenTl2);
     expect(position.timeline).toBe(2);
 
-    // Старая линия уходит дальше по номеру: r1 воспроизводит позицию БОЛЬШЕ позиции токена.
-    // Переключение сегмента уводит позицию старой линии к границе следующих 16 МБ.
+    // The old timeline goes further by number: r1 replays a position GREATER than the token position.
+    // A segment switch moves the position of the old timeline to the boundary of the next 16 MB.
     await adminQuery(env.primary, `INSERT INTO ${table} (id) VALUES (1000)`);
     for (let i = 0; i < 4 && (await replayLsn(env.replica1)) <= position.lsn; i += 1) {
       await adminQuery(env.primary, 'SELECT pg_switch_wal()');
@@ -139,7 +139,7 @@ describe('failover: реплика стала мастером', () => {
     }
     expect((await replayLsn(env.replica1)) > position.lsn).toBe(true);
 
-    // Маршрутизатор старого мастера: токен с линии 2 — мастер, r1 — другая линия времени.
+    // The router of the old primary: a token from timeline 2 — the primary, r1 is another timeline.
     const oldRouter = makeRouter({ name: 'primary', connection: APP.primary }, [
       { name: 'r1', connection: APP.r1 },
     ]);
@@ -148,12 +148,12 @@ describe('failover: реплика стала мастером', () => {
     expect(decision.reason).toBe(ROUTE_REASON.tokenOtherTimeline);
     expect(decision.excluded).toEqual([{ node: 'r1', reason: EXCLUSION_REASON.timelineMismatch }]);
 
-    // Маршрутизатор нового мастера: r1 (линия 1) не годится и для чтения без токена.
+    // The router of the new primary: r1 (timeline 1) does not fit for a read without a token either.
     const noToken = await promotedRouter.route();
     expect(noToken.role).toBe(NODE_ROLE.primary);
     expect(noToken.excluded).toEqual([{ node: 'r1', reason: EXCLUSION_REASON.timelineMismatch }]);
-    // Токен старой линии: r1 следует за старым мастером и запись этой линии видит —
-    // читать её с r1 корректно, даже если маршрутизатор настроен на новый мастер.
+    // A token of the old timeline: r1 follows the old primary and sees the write of this timeline —
+    // reading it from r1 is correct, even if the router is configured for the new primary.
     const oldToken = await oldRouter.issueToken(executor(APP.primary));
     await waitForReplicas(env.primary, [env.replica1]);
     const legacy = await promotedRouter.route(oldToken);

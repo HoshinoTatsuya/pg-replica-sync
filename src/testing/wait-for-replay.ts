@@ -4,17 +4,17 @@ import { adminQuery } from './admin-query';
 import { replayLsn } from './replay-lsn';
 
 /**
- * Дождаться УСЛОВИЯ «реплика воспроизвела позицию» — с потолком по времени,
- * а не по числу опросов: под нагрузкой каждый опрос (новое соединение) дольше,
- * и счёт опросов сжимал потолок. Потолок (20 с) — запас под нагруженную машину
- * и меньше таймаута теста, поэтому зависание падает этой ошибкой с причиной, а
- * не таймаутом jest. Он ничего не маскирует: ожидание — подготовка спеки, а не
- * утверждение о маршрутизаторе; «реплика не догнала» спеки делают паузой или
- * задержкой применения, а не временем.
+ * Wait for the CONDITION "the replica replayed the position" — with a ceiling by time,
+ * not by the number of polls: under load each poll (a new connection) takes longer,
+ * and counting polls shrank the ceiling. The ceiling (20 s) is a margin for a loaded machine
+ * and smaller than the test timeout, so a hang fails with this error with a reason, and
+ * not with a jest timeout. It masks nothing: the wait is a spec preparation, not
+ * an assertion about the router; the specs make "the replica did not catch up" with a pause or
+ * an apply delay, not with time.
  *
- * Цель обязана быть ДОСТИЖИМОЙ — концом записанной записи
- * (`reachablePrimaryLsn`), а не позицией вставки после переключения сегмента.
- * Отказ называет, что видит реплика: принято, воспроизведено, пауза, задержка.
+ * The target must be REACHABLE — the end of a written record
+ * (`reachablePrimaryLsn`), not the insert position after a segment switch.
+ * The refusal names what the replica sees: received, replayed, the pause, the delay.
  */
 export async function waitForReplay(replicaUrl: string, target: bigint, ceilingMs = 20_000): Promise<void> {
   const deadline = Date.now() + ceilingMs;
@@ -32,6 +32,6 @@ export async function waitForReplay(replicaUrl: string, target: bigint, ceilingM
        pg_get_wal_replay_pause_state() AS pause, current_setting('recovery_min_apply_delay') AS apply_delay`,
   );
   throw new Error(
-    `реплика не воспроизвела позицию ${target} за ${ceilingMs} мс (${polls} опросов): ${JSON.stringify(state)}`,
+    `the replica did not replay the position ${target} within ${ceilingMs} ms (${polls} polls): ${JSON.stringify(state)}`,
   );
 }

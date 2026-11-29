@@ -3,7 +3,7 @@
 [![npm](https://img.shields.io/npm/v/@hoshinotatsuya/pg-replica-sync.svg)](https://www.npmjs.com/package/@hoshinotatsuya/pg-replica-sync)
 [![CI](https://github.com/HoshinoTatsuya/pg-replica-sync/actions/workflows/ci.yml/badge.svg)](https://github.com/HoshinoTatsuya/pg-replica-sync/actions/workflows/ci.yml)
 
-[Русская версия](README.ru.md) · [Changelog](CHANGELOG.md)
+[Russian version](README.ru.md) · [Changelog](CHANGELOG.md)
 
 Reads from PostgreSQL replicas with a **read-your-writes** guarantee, by WAL position. After a write the client
 gets a signed position token. A read carrying the token goes to a replica only when it is **proven** that the

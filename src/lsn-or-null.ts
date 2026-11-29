@@ -1,6 +1,6 @@
 import { parseLsn } from './parse-lsn';
 
-/** Позиция из ответа сервера или `null`, если её нет или она не в форме. */
+/** A position from a server answer or `null` if there is none or it is not in the form. */
 export function lsnOrNull(value: unknown): bigint | null {
   if (typeof value !== 'string') {
     return null;

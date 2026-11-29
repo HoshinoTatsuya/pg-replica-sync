@@ -14,9 +14,9 @@ import { waitForReplicas } from './testing/wait-for-replicas';
 import type { ProbeEvent } from './types/probe-event.type';
 
 /**
- * Настоящая потоковая репликация: мастер и две реплики (pg_basebackup -R).
- * Маршрутизатор и чтение — под ролью приложения без суперправ; пауза и
- * задержка воспроизведения — суперпользователем.
+ * A real streaming replication: a primary and two replicas (pg_basebackup -R).
+ * The router and the read run under the application role without superuser rights; the pause and
+ * the replay delay are set by the superuser.
  */
 jest.setTimeout(60_000);
 
@@ -32,7 +32,7 @@ let table: string;
 const pools: Pool[] = [];
 const routers: ReplicaRouter<Pool>[] = [];
 let nextId = 0;
-/** Часы кэша: потолок кэша истекает продвижением, а не ожиданием. */
+/** The cache clock: the cache ceiling expires by advancing, not by waiting. */
 let now = 0;
 
 const pool = (url: string): Pool => {
@@ -59,7 +59,7 @@ const makeRouter = (
   return router;
 };
 
-/** Запись на мастере и токен с ТОГО ЖЕ соединения после COMMIT. */
+/** A write on the primary and the token from THE SAME connection after COMMIT. */
 const writeAndToken = async (
   router: ReplicaRouter<Pool>,
   primary: Pool,
@@ -94,8 +94,8 @@ afterEach(async () => {
   await Promise.all(pools.splice(0).map((created) => created.end()));
 });
 
-describe('читаешь свои записи на настоящей репликации', () => {
-  it('запись → немедленное чтение с токеном видит запись: 40 раз подряд, куда бы ни ушло', async () => {
+describe('read your writes on a real replication', () => {
+  it('write → an immediate read with the token sees the write: 40 times in a row, wherever it goes', async () => {
     const router = makeRouter();
     const primary = pools[0] as Pool;
     const seen: boolean[] = [];
@@ -111,7 +111,7 @@ describe('читаешь свои записи на настоящей репл�
     expect(roles.length).toBe(40);
   });
 
-  it('реплики на паузе — мастер; после resume и догоняния — снова реплика, и запись там видна', async () => {
+  it('paused replicas — the primary; after resume and catch-up — a replica again, and the write is visible there', async () => {
     const router = makeRouter();
     const primary = pools[0] as Pool;
     await adminQuery(env.replica1, 'SELECT pg_wal_replay_pause()');
@@ -129,9 +129,9 @@ describe('читаешь свои записи на настоящей репл�
 
     await adminQuery(env.replica1, 'SELECT pg_wal_replay_resume()');
     await adminQuery(env.replica2, 'SELECT pg_wal_replay_resume()');
-    // Маркер записан после токена: обе реплики прошли и позицию токена.
+    // The marker is written after the token: both replicas passed the token position too.
     await waitForReplicas(env.primary, [env.replica1, env.replica2]);
-    // Кэш помнит «на паузе» до своего потолка: продвигаем его часы.
+    // The cache remembers "paused" until its ceiling: we advance its clock.
     now += 1_000;
 
     const resumed = await router.route(token);
@@ -141,7 +141,7 @@ describe('читаешь свои записи на настоящей репл�
     expect(await sees(resumed.target, id)).toBe(true);
   });
 
-  it('две реплики, одна отстаёт (задержка применения, не пауза) — каждое чтение на догнавшую', async () => {
+  it('two replicas, one lags (an apply delay, not a pause) — each read goes to the one that caught up', async () => {
     const router = makeRouter();
     const primary = pools[0] as Pool;
     await setApplyDelay(env.replica2, '1h');
@@ -155,11 +155,11 @@ describe('читаешь свои записи на настоящей репл�
     expect(decisions.map((decision) => decision.node)).toEqual(Array.from({ length: 10 }, () => 'r1'));
     expect(decisions[0]?.excluded).toEqual([{ node: 'r2', reason: EXCLUSION_REASON.behind }]);
     expect(await sees((decisions[0] as { target: Pool }).target, id)).toBe(true);
-    // Отставшая реплика записи действительно не видит: выбор по позиции, а не случайно.
+    // The lagging replica really does not see the write: the choice is by position, not by chance.
     expect(await sees(pools[2] as Pool, id)).toBe(false);
   });
 
-  it('ожидание догоняния: чтение ждёт, пока реплика догонит, и уходит на неё, а не на мастер', async () => {
+  it('waiting for catch-up: the read waits until the replica catches up and goes to it, not to the primary', async () => {
     let resolveBehind: (() => void) | undefined;
     const behindSeen = new Promise<void>((resolve) => {
       resolveBehind = resolve;
@@ -191,7 +191,7 @@ describe('читаешь свои записи на настоящей репл�
     expect(await sees(decision.target, id)).toBe(true);
   });
 
-  it('ожидание с потолком: реплика не догоняет — мастер по потолку, а не зависание', async () => {
+  it('a wait with a ceiling: the replica does not catch up — the primary at the ceiling, not a hang', async () => {
     const router = makeRouter({ waitForCatchUpMs: 300 });
     const primary = pools[0] as Pool;
     await adminQuery(env.replica1, 'SELECT pg_wal_replay_pause()');

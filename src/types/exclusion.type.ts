@@ -1,6 +1,6 @@
 import type { ExclusionReason } from './exclusion-reason.type';
 
-/** Реплика, не подошедшая для чтения, и почему. */
+/** A replica that did not fit a read, and why. */
 export interface Exclusion {
   readonly node: string;
   readonly reason: ExclusionReason;

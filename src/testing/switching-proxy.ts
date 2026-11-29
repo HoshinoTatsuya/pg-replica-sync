@@ -1,10 +1,10 @@
 import { connect, createServer, type Server, type Socket } from 'node:net';
 
 /**
- * TCP-прокси, который каждое НОВОЕ соединение отправляет на выбранный сервер:
- * по кругу (`roundRobin` — балансировщик над репликами) или на заданный
- * (`target(i)` — тот же адрес после перезапуска оказался другим сервером).
- * Уже открытые соединения остаются на своём сервере.
+ * A TCP proxy that sends each NEW connection to the chosen server:
+ * round-robin (`roundRobin` — a balancer over replicas) or to a given one
+ * (`target(i)` — the same address after a restart turned out to be another server).
+ * Already open connections stay on their server.
  */
 export class SwitchingProxy {
   private next = 0;
@@ -31,12 +31,12 @@ export class SwitchingProxy {
   get port(): number {
     const address = this.server.address();
     if (address === null || typeof address === 'string') {
-      throw new Error('прокси не слушает');
+      throw new Error('the proxy does not listen');
     }
     return address.port;
   }
 
-  /** Адрес узла через прокси под другой ролью/базой исходного адреса. */
+  /** The node address through the proxy under another role/database of the original address. */
   urlFor(templateUrl: string): string {
     const parsed = new URL(templateUrl);
     parsed.hostname = '127.0.0.1';
@@ -44,7 +44,7 @@ export class SwitchingProxy {
     return parsed.toString();
   }
 
-  /** Новые соединения — на сервер с этим номером; `null` — снова по кругу. */
+  /** New connections go to the server with this number; `null` — round-robin again. */
   target(index: number | null): void {
     this.fixed = index;
   }

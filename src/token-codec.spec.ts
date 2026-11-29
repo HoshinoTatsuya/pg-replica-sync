@@ -21,8 +21,8 @@ const forge = (
   return `${version}.${body}.${mac}`;
 };
 
-describe('токен позиции', () => {
-  it('позиция, «без позиции» и момент выдачи переживают кодирование', () => {
+describe('the position token', () => {
+  it('a position, "without a position" and the issue moment survive encoding', () => {
     const codec = new TokenCodec([KEY_A]);
     expect(codec.decode(codec.encode(POSITION, AT))).toEqual({
       kind: 'position',
@@ -33,19 +33,19 @@ describe('токен позиции', () => {
     expect(codec.decode(codec.encode(null, 0))).toEqual({ kind: 'unresolved', issuedAt: 0 });
   });
 
-  it('подпись чужим ключом — invalid', () => {
+  it('a signature with a foreign key is invalid', () => {
     const token = new TokenCodec([KEY_B]).encode(POSITION, AT);
     expect(new TokenCodec([KEY_A]).decode(token)).toMatchObject({ kind: 'invalid' });
   });
 
-  it('ротация: старый ключ вторым принимает выданные им токены, подписывает первый', () => {
+  it('rotation: the old key as the second one accepts the tokens it issued, the first one signs', () => {
     const old = new TokenCodec([KEY_A]).encode(POSITION, AT);
     const rotated = new TokenCodec([KEY_B, KEY_A]);
     expect(rotated.decode(old)).toEqual({ kind: 'position', position: POSITION, issuedAt: AT });
     expect(new TokenCodec([KEY_A]).decode(rotated.encode(POSITION, AT))).toMatchObject({ kind: 'invalid' });
   });
 
-  it('каждая порча любого символа — invalid, ни одна не даёт другой позиции', () => {
+  it('every corruption of any character is invalid, none gives another position', () => {
     const codec = new TokenCodec([KEY_A]);
     const token = codec.encode(POSITION, AT);
     const results = [...token].map((char, index) => {
@@ -56,17 +56,17 @@ describe('токен позиции', () => {
     expect(results.every((kind) => kind === 'invalid')).toBe(true);
   });
 
-  it('подделка позиции без ключа (нагрузка переписана, подпись прежняя) — invalid', () => {
+  it('a position forgery without the key (the payload rewritten, the signature the same) is invalid', () => {
     const codec = new TokenCodec([KEY_A]);
     const [version, , mac] = codec.encode(POSITION, AT).split('.');
     const forgedBody = Buffer.from(`p:${POSITION.systemId}:3:0/0:${AT}`).toString('base64url');
     expect(codec.decode(`${version}.${forgedBody}.${mac}`)).toMatchObject({ kind: 'invalid' });
   });
 
-  it('токен прежней версии (v1, домен v1, без момента выдачи) — invalid, даже подписанный тем же ключом', () => {
+  it('a token of the previous version (v1, domain v1, without the issue moment) is invalid, even signed with the same key', () => {
     const v1 = forge(KEY_A, `p:${POSITION.systemId}:3:1/0`, 'pg-replica-sync/token/v1', 'v1');
     expect(new TokenCodec([KEY_A]).decode(v1)).toMatchObject({ kind: 'invalid' });
-    // Нагрузка v1 под подписью v2 тоже не разбирается: момента выдачи нет.
+    // A v1 payload under a v2 signature does not parse either: there is no issue moment.
     expect(new TokenCodec([KEY_A]).decode(forge(KEY_A, `p:${POSITION.systemId}:3:1/0`))).toMatchObject({
       kind: 'invalid',
     });
@@ -80,7 +80,7 @@ describe('токен позиции', () => {
     'v3.a.b',
     `${'v2.'}${'A'.repeat(TOKEN_FORMAT.MAX_LENGTH)}.x`,
     'v2.a.b.c',
-  ])('неразборчивое — invalid, не исключение: %j', (text) => {
+  ])('an illegible one is invalid, not an exception: %j', (text) => {
     expect(new TokenCodec([KEY_A]).decode(text)).toMatchObject({ kind: 'invalid' });
   });
 
@@ -103,11 +103,11 @@ describe('токен позиции', () => {
     'u:01',
     `u:${AT}:x`,
     'unresolved',
-  ])('подписанная, но кривая нагрузка — invalid: %s', (payload) => {
+  ])('a signed but malformed payload is invalid: %s', (payload) => {
     expect(new TokenCodec([KEY_A]).decode(forge(KEY_A, payload))).toMatchObject({ kind: 'invalid' });
   });
 
-  it('линия времени на границе: 2³²−1 принимается, 2³² — нет', () => {
+  it('the timeline at the boundary: 2³²−1 is accepted, 2³² is not', () => {
     const codec = new TokenCodec([KEY_A]);
     expect(codec.decode(forge(KEY_A, `p:123:4294967295:0/0:${AT}`))).toEqual({
       kind: 'position',
@@ -121,24 +121,24 @@ describe('токен позиции', () => {
     expect(() => codec.encode({ ...POSITION, timeline: 4_294_967_296 }, AT)).toThrow(RangeError);
   });
 
-  it('base64url только каноничный: другая запись тех же байтов подписи — invalid', () => {
+  it('base64url only canonical: another notation of the same signature bytes is invalid', () => {
     const codec = new TokenCodec([KEY_A]);
     const token = codec.encode(POSITION, AT);
     const [version, body, mac] = token.split('.') as [string, string, string];
-    // Подпись 32 байта = 43 символа base64url: в последнем значимы 4 бита, младшие 2 — нули.
-    // Поднять младший бит последнего символа — те же байты при нестрогом разборе.
+    // A 32-byte signature = 43 base64url characters: in the last one 4 bits are significant, the lowest 2 are zeros.
+    // Raising the lowest bit of the last character gives the same bytes with lenient parsing.
     const alphabet = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_';
     const last = alphabet.indexOf(mac.at(-1) as string);
     const sloppyMac = `${mac.slice(0, -1)}${alphabet[last | 1]}`;
     expect(sloppyMac).not.toBe(mac);
     expect(Buffer.from(sloppyMac, 'base64url').equals(Buffer.from(mac, 'base64url'))).toBe(true);
     expect(codec.decode(`${version}.${body}.${sloppyMac}`)).toMatchObject({ kind: 'invalid' });
-    // С дополнением «=» — тоже другая строка тех же байтов.
+    // With "=" padding it is another string of the same bytes too.
     expect(codec.decode(`${version}.${body}.${mac}=`)).toMatchObject({ kind: 'invalid' });
     expect(codec.decode(token)).toMatchObject({ kind: 'position' });
   });
 
-  it('нижняя граница линии времени: 1 кодируется и разбирается, 0 — нет', () => {
+  it('the lower bound of the timeline: 1 is encoded and parsed, 0 is not', () => {
     const codec = new TokenCodec([KEY_A]);
     expect(codec.decode(codec.encode({ ...POSITION, timeline: 1 }, AT))).toEqual({
       kind: 'position',
@@ -148,16 +148,16 @@ describe('токен позиции', () => {
     expect(() => codec.encode({ ...POSITION, timeline: 0 }, AT)).toThrow(RangeError);
   });
 
-  it('лишняя часть через точку после верного токена — invalid, хотя первые три части подписаны верно', () => {
+  it('an extra dot-separated part after a valid token is invalid, although the first three parts are signed correctly', () => {
     const codec = new TokenCodec([KEY_A]);
     const token = codec.encode(POSITION, AT);
     expect(codec.decode(`${token}.x`)).toMatchObject({ kind: 'invalid' });
     expect(codec.decode(`${token}.`)).toMatchObject({ kind: 'invalid' });
   });
 
-  it('нагрузка в неканоничном base64url, подписанная как есть, — invalid: другая запись тех же байтов', () => {
+  it('a payload in non-canonical base64url signed as is is invalid: another notation of the same bytes', () => {
     const codec = new TokenCodec([KEY_A]);
-    // Длина нагрузки не кратна 3: младшие биты последнего символа base64url незначащие.
+    // The payload length is not a multiple of 3: the lowest bits of the last base64url character are insignificant.
     const payload = `p:${POSITION.systemId}:3:1/0:${AT}`;
     expect(payload.length % 3).not.toBe(0);
     const canonical = Buffer.from(payload).toString('base64url');
@@ -169,11 +169,11 @@ describe('токен позиции', () => {
     const mac = createHmac('sha256', KEY_A).update(`${TOKEN_FORMAT.DOMAIN}\n${sloppy}`).digest('base64url');
     expect(codec.decode(`${TOKEN_FORMAT.VERSION}.${sloppy}.${mac}`)).toEqual({
       kind: 'invalid',
-      detail: 'нагрузка не в форме',
+      detail: 'the payload is not in the form',
     });
   });
 
-  it('потолок длины: подписанный токен длиннее 256 символов — invalid до разбора; не длиннее — разбирается', () => {
+  it('the length ceiling: a signed token longer than 256 characters is invalid before parsing; not longer — it is parsed', () => {
     const codec = new TokenCodec([KEY_A]);
     const base = `p:${POSITION.systemId}:3:1/0:${AT}`;
     const padded = (pad: number): string => forge(KEY_A, `${base}${'0'.repeat(pad)}`);
@@ -183,15 +183,15 @@ describe('токен позиции', () => {
     }
     expect(padded(pad).length).toBeLessThanOrEqual(TOKEN_FORMAT.MAX_LENGTH);
     expect(padded(pad + 1).length).toBeGreaterThan(TOKEN_FORMAT.MAX_LENGTH);
-    // Не длиннее потолка — дошёл до разбора нагрузки (момент выдачи с нулями — другая причина отказа).
-    expect(codec.decode(padded(pad))).toEqual({ kind: 'invalid', detail: 'момент выдачи не разбирается' });
+    // Not longer than the ceiling — it reached the payload parsing (the issue moment with zeros is another refusal reason).
+    expect(codec.decode(padded(pad))).toEqual({ kind: 'invalid', detail: 'the issue moment does not parse' });
     expect(codec.decode(padded(pad + 1))).toEqual({
       kind: 'invalid',
-      detail: `длиннее ${TOKEN_FORMAT.MAX_LENGTH} символов`,
+      detail: `longer than ${TOKEN_FORMAT.MAX_LENGTH} characters`,
     });
   });
 
-  it('ключ короче 32 байт, пустой список, не строка и не байты, ключ из одного байта — отказ при создании', () => {
+  it('a key shorter than 32 bytes, an empty list, not a string and not bytes, a key of one byte — a refusal at creation', () => {
     expect(() => new TokenCodec([])).toThrow(InvalidReplicaSyncOptionsError);
     expect(() => new TokenCodec(['short-key'])).toThrow(InvalidReplicaSyncOptionsError);
     expect(() => new TokenCodec([KEY_A, KEY_B.slice(0, 31)])).toThrow(InvalidReplicaSyncOptionsError);
@@ -199,53 +199,53 @@ describe('токен позиции', () => {
     expect(() => new TokenCodec([null as unknown as string])).toThrow(InvalidReplicaSyncOptionsError);
     expect(() => new TokenCodec([42 as unknown as string])).toThrow(InvalidReplicaSyncOptionsError);
     expect(() => new TokenCodec(undefined as unknown as string[])).toThrow(InvalidReplicaSyncOptionsError);
-    expect(() => new TokenCodec([new Uint8Array(32)])).toThrow('повторение куска из 1 байт');
-    expect(() => new TokenCodec(['k'.repeat(32)])).toThrow('повторение куска из 1 байт');
-    expect(() => new TokenCodec(['ab'.repeat(16)])).toThrow('повторение куска из 2 байт');
-    expect(() => new TokenCodec(['0123456789abcdef'.repeat(2)])).toThrow('повторение куска из 16 байт');
+    expect(() => new TokenCodec([new Uint8Array(32)])).toThrow('a repetition of a 1-byte piece');
+    expect(() => new TokenCodec(['k'.repeat(32)])).toThrow('a repetition of a 1-byte piece');
+    expect(() => new TokenCodec(['ab'.repeat(16)])).toThrow('a repetition of a 2-byte piece');
+    expect(() => new TokenCodec(['0123456789abcdef'.repeat(2)])).toThrow('a repetition of a 16-byte piece');
     expect(() => new TokenCodec([KEY_A, new Uint8Array(64)])).toThrow(InvalidReplicaSyncOptionsError);
-    // Контроль: ключ, где хоть один байт другой, повтором не считается (отказ — по другой причине).
-    expect(() => new TokenCodec([`${'k'.repeat(31)}j`])).toThrow('мало разных байтов');
+    // Control: a key where at least one byte differs does not count as a repetition (the refusal is for another reason).
+    expect(() => new TokenCodec([`${'k'.repeat(31)}j`])).toThrow('too few distinct bytes');
   });
 
   it.each([
-    ['один байт иной', `${'a'.repeat(31)}b`, 'мало разных байтов'],
-    ['hex: нули и единица', `${'0'.repeat(63)}1`, 'мало разных байтов'],
-    ['случайная строка из двух символов', 'abbabaabbbababbaabababbbaabbabab', 'мало разных байтов'],
-    ['две половины из одного символа', `${'a'.repeat(16)}${'b'.repeat(16)}`, 'мало разных байтов'],
-    ['почти-повтор куска из 8 байт', 'abcdefghabcdefghabcdXfghabcdefgh', 'сжимается'],
-  ])('слабый ключ — отказ при создании: %s', (_label, key, reason) => {
+    ['one byte differs', `${'a'.repeat(31)}b`, 'too few distinct bytes'],
+    ['hex: zeros and a one', `${'0'.repeat(63)}1`, 'too few distinct bytes'],
+    ['a random string of two characters', 'abbabaabbbababbaabababbbaabbabab', 'too few distinct bytes'],
+    ['two halves of one character each', `${'a'.repeat(16)}${'b'.repeat(16)}`, 'too few distinct bytes'],
+    ['a near-repeat of an 8-byte piece', 'abcdefghabcdefghabcdXfghabcdefgh', 'compresses'],
+  ])('a weak key is a refusal at creation: %s', (_label, key, reason) => {
     expect(() => new TokenCodec([key])).toThrow(InvalidReplicaSyncOptionsError);
     expect(() => new TokenCodec([key])).toThrow(reason);
   });
 
   it.each([
-    ['32 случайных байта', () => randomBytes(32)],
-    ['hex от 16 случайных байт (openssl rand -hex 16)', () => randomBytes(16).toString('hex')],
-    ['base64 от 24 случайных байт', () => randomBytes(24).toString('base64')],
-    ['base64url от 32 случайных байт', () => randomBytes(32).toString('base64url')],
-  ])('ближайший законный двойник — случайный ключ принимается: %s (500 ключей)', (_label, make) => {
+    ['32 random bytes', () => randomBytes(32)],
+    ['hex of 16 random bytes (openssl rand -hex 16)', () => randomBytes(16).toString('hex')],
+    ['base64 of 24 random bytes', () => randomBytes(24).toString('base64')],
+    ['base64url of 32 random bytes', () => randomBytes(32).toString('base64url')],
+  ])('the nearest legitimate twin — a random key is accepted: %s (500 keys)', (_label, make) => {
     for (let i = 0; i < 500; i += 1) {
       expect(() => new TokenCodec([make()])).not.toThrow();
     }
   });
 
-  it('ключ, который проверка не различает, назван в README: словарный и перебор алфавита принимаются', () => {
-    // Граница проверки, а не дефект: энтропию строки не измерить, ключ обязан быть случайным.
+  it('a key that the check does not tell apart is named in the README: a dictionary key and an alphabet enumeration are accepted', () => {
+    // A limit of the check, not a defect: the entropy of a string cannot be measured, the key must be random.
     expect(() => new TokenCodec(['password1234567890password1234567'])).not.toThrow();
     expect(() => new TokenCodec(['abcdefghijklmnopqrstuvwxyz012345'])).not.toThrow();
   });
 
-  it('длинный ключ (64 КиБ) проверяется и принимается; повтор длинного куска в нём находится', () => {
+  it('a long key (64 KiB) is checked and accepted; a repetition of a long piece in it is found', () => {
     expect(() => new TokenCodec([randomBytes(1 << 16)])).not.toThrow();
-    // Повтор длинного куска в длинном ключе — по-прежнему находится.
+    // A repetition of a long piece in a long key is still found.
     const chunk = randomBytes(1 << 12);
     expect(() => new TokenCodec([Buffer.concat([chunk, chunk, chunk])])).toThrow(
-      'повторение куска из 4096 байт',
+      'a repetition of a 4096-byte piece',
     );
   }, 10_000);
 
-  it('позиция и момент выдачи вне формы не кодируются', () => {
+  it('a position and an issue moment outside the form are not encoded', () => {
     const codec = new TokenCodec([KEY_A]);
     expect(() => codec.encode({ ...POSITION, timeline: 0 }, AT)).toThrow(RangeError);
     expect(() => codec.encode({ ...POSITION, systemId: 'x' }, AT)).toThrow(RangeError);

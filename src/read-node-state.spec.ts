@@ -10,7 +10,7 @@ import { walLayoutOf } from './wal-layout-of';
 const SYSTEM = '7708384681250484264';
 const STARTED = '1794822000.123456';
 
-/** Строка зонда мастера и реплики так, как её отдаёт pg (bigint и pg_lsn — текстом). */
+/** A probe row of the primary and a replica as pg returns it (bigint and pg_lsn as text). */
 const PRIMARY_ROW = {
   in_recovery: false,
   system_id: SYSTEM,
@@ -39,11 +39,11 @@ const REPLICA_ROW = {
 };
 
 /**
- * Разбор строки зонда: всё, что не разобралось, — «не смогли определить»
- * (`null`, пауза), а не допуск; ответ без булева `in_recovery` — отказ зонда.
+ * Parsing of a probe row: everything that did not parse is "could not determine"
+ * (`null`, a pause), not an admission; an answer without a boolean `in_recovery` is a probe refusal.
  */
-describe('строка зонда → состояние узла', () => {
-  it('мастер: позиция вставки, позиция для токена (граница страницы), линия времени из имени WAL-файла, экземпляр', () => {
+describe('a probe row → the node state', () => {
+  it('primary: the insert position, the position for a token (a page boundary), the timeline from the WAL file name, the instance', () => {
     expect(readNodeState(PRIMARY_ROW)).toEqual({
       inRecovery: false,
       systemId: SYSTEM,
@@ -58,7 +58,7 @@ describe('строка зонда → состояние узла', () => {
     });
   });
 
-  it('реплика: позиция воспроизведения, линия времени приёмника, пауза только по точному «not paused»', () => {
+  it('replica: the replay position, the receiver timeline, a pause only by the exact "not paused"', () => {
     expect(readNodeState(REPLICA_ROW)).toEqual({
       inRecovery: true,
       systemId: SYSTEM,
@@ -76,7 +76,7 @@ describe('строка зонда → состояние узла', () => {
     }
   });
 
-  it('не в форме — null, а не допуск; признаки — только строгое true', () => {
+  it('not in the form is null, not an admission; the flags are only a strict true', () => {
     const state = readNodeState({
       ...REPLICA_ROW,
       system_id: '12a',
@@ -94,23 +94,23 @@ describe('строка зонда → состояние узла', () => {
     expect(readNodeState({ ...PRIMARY_ROW, write_pending: true }).writePending).toBe(true);
     expect(readNodeState({ ...PRIMARY_ROW, system_id: 123 }).systemId).toBeNull();
     expect(readNodeState({ ...PRIMARY_ROW, started_at: null }).instance).toBeNull();
-    // Раскладка WAL не разобралась — позиция для токена равна позиции вставки.
+    // The WAL layout did not parse — the position for a token equals the insert position.
     expect(readNodeState({ ...PRIMARY_ROW, wal_layout: null }).tokenLsn).toBe(parseLsn('0/5002018'));
   });
 
-  it('экземпляр — только при обоих признаках: system_identifier и момент старта', () => {
+  it('the instance only with both signs: system_identifier and the start moment', () => {
     expect(readNodeState({ ...REPLICA_ROW, started_at: '' }).instance).toBeNull();
     expect(readNodeState({ ...REPLICA_ROW, started_at: 1_794_822_000 }).instance).toBeNull();
     expect(readNodeState({ ...REPLICA_ROW, system_id: null }).instance).toBeNull();
     expect(readNodeState(REPLICA_ROW).instance).toBe(`${SYSTEM}@${STARTED}`);
   });
 
-  it('ответ без булева in_recovery — отказ зонда', () => {
+  it('an answer without a boolean in_recovery is a probe refusal', () => {
     expect(() => readNodeState(undefined)).toThrow('in_recovery');
     expect(() => readNodeState({ ...PRIMARY_ROW, in_recovery: 'f' })).toThrow('in_recovery');
   });
 
-  it('линия времени: реплика — целое > 0 (число или текст), мастер — 8 цифр имени WAL-файла', () => {
+  it('the timeline: a replica — an integer > 0 (a number or text), the primary — 8 digits of the WAL file name', () => {
     expect(timelineOf(true, 7, null)).toBe(7);
     expect(timelineOf(true, '7', null)).toBe(7);
     expect(timelineOf(true, 0, null)).toBeNull();
@@ -123,14 +123,14 @@ describe('строка зонда → состояние узла', () => {
     expect(timelineOf(false, null, 5)).toBeNull();
   });
 
-  it('позиция из ответа: только текст в форме X/Y', () => {
+  it('a position from an answer: only text in the X/Y form', () => {
     expect(lsnOrNull('1/0')).toBe(4_294_967_296n);
     expect(lsnOrNull('1/G')).toBeNull();
     expect(lsnOrNull(4_294_967_296)).toBeNull();
     expect(lsnOrNull(null)).toBeNull();
   });
 
-  it('раскладка WAL: три положительных целых, сегмент кратен странице', () => {
+  it('the WAL layout: three positive integers, the segment is a multiple of the page', () => {
     expect(walLayoutOf([8, 8192, 16_777_216])).toEqual({
       maxAlign: 8,
       blockSize: 8192,
@@ -149,19 +149,19 @@ describe('строка зонда → состояние узла', () => {
   });
 });
 
-describe('настройки и отставание', () => {
-  it('целое в границах включительно; дробь, NaN, бесконечность — отказ', () => {
+describe('settings and the lag', () => {
+  it('an integer within the bounds inclusive; a fraction, NaN, infinity are a refusal', () => {
     expect(requireInteger('x', 1, 1, 3)).toBe(1);
     expect(requireInteger('x', 3, 1, 3)).toBe(3);
     expect(requireInteger('x', 0, 0)).toBe(0);
     for (const value of [0, 4, 1.5, Number.NaN, Number.POSITIVE_INFINITY]) {
       expect(() => requireInteger('x', value, 1, 3)).toThrow(InvalidReplicaSyncOptionsError);
     }
-    expect(() => requireInteger('x', -1, 0)).toThrow('ожидается целое ≥ 0');
-    expect(() => requireInteger('x', 4, 1, 3)).toThrow('ожидается целое в 1..3');
+    expect(() => requireInteger('x', -1, 0)).toThrow('expected an integer ≥ 0');
+    expect(() => requireInteger('x', 4, 1, 3)).toThrow('expected an integer in 1..3');
   });
 
-  it('отставание: реплика, снятая позже мастера и впереди него, — ноль, а не отрицательное', () => {
+  it('the lag: a replica taken later than the primary and ahead of it is zero, not negative', () => {
     expect(lagBytes(10n, 4n)).toBe(6n);
     expect(lagBytes(10n, 10n)).toBe(0n);
     expect(lagBytes(10n, 15n)).toBe(0n);

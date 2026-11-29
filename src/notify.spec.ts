@@ -3,14 +3,14 @@ import { setImmediate as yieldMacrotask } from 'node:timers/promises';
 import { notify } from './notify';
 
 /**
- * Отказ хука наблюдателя не роняет ни решение, ни процесс: синхронный throw
- * глушится, отказ `async`-хука — тоже (без обработчика он был бы
- * `unhandledRejection`, по умолчанию — падение процесса). Jest сам ловит
- * необработанный отказ и роняет им тест, в котором он случился, поэтому
- * первая проверка краснеет и без слушателя; третья проверяет сам механизм —
- * обработчик отказа у результата хука.
+ * A refusal of an observer hook fails neither the decision nor the process: a synchronous throw
+ * is silenced, a refusal of an `async` hook too (without a handler it would be an
+ * `unhandledRejection`, by default a crash of the process). Jest itself catches
+ * an unhandled rejection and fails the test in which it happened, so
+ * the first check goes red even without a listener; the third one checks the mechanism itself —
+ * the rejection handler on the hook result.
  */
-describe('хук наблюдателя', () => {
+describe('the observer hook', () => {
   const unhandled: unknown[] = [];
   const listener = (reason: unknown): void => {
     unhandled.push(reason);
@@ -25,18 +25,18 @@ describe('хук наблюдателя', () => {
     process.off('unhandledRejection', listener);
   });
 
-  it('async-хук с отказом — ни исключения, ни unhandledRejection', async () => {
+  it('an async hook with a refusal — neither an exception nor an unhandledRejection', async () => {
     const calls: number[] = [];
     expect(() =>
       notify(
         () => async (value: number) => {
           calls.push(value);
-          throw new Error('хук упал');
+          throw new Error('the hook failed');
         },
         7,
       ),
     ).not.toThrow();
-    // Отказ промиса и событие unhandledRejection доходят за несколько макрозадач.
+    // A promise rejection and the unhandledRejection event arrive within several macrotasks.
     for (let i = 0; i < 5; i += 1) {
       await yieldMacrotask();
     }
@@ -44,11 +44,11 @@ describe('хук наблюдателя', () => {
     expect(unhandled).toEqual([]);
   });
 
-  it('синхронный throw — проглочен; хука нет — ничего', async () => {
+  it('a synchronous throw is swallowed; no hook — nothing', async () => {
     expect(() =>
       notify(
         () => () => {
-          throw new Error('хук упал');
+          throw new Error('the hook failed');
         },
         1,
       ),
@@ -58,18 +58,18 @@ describe('хук наблюдателя', () => {
     expect(unhandled).toEqual([]);
   });
 
-  it('результат хука не thenable (число, строка, объект с then не функцией, null) — без обращения к нему', () => {
-    // biome-ignore lint/suspicious/noThenProperty: then не функция — предмет проверки
+  it('the hook result is not a thenable (a number, a string, an object with a non-function then, null) — without touching it', () => {
+    // biome-ignore lint/suspicious/noThenProperty: a non-function then is the subject of the check
     const thenNotFunction = { then: 5 };
     for (const result of [1, 'x', null, thenNotFunction, Object.freeze({})]) {
       expect(() => notify(() => () => result, 1)).not.toThrow();
     }
   });
 
-  it('у результата-thenable хука notify ставит обработчик отказа (иначе его отказ некому принять)', () => {
+  it('notify puts a rejection handler on a thenable hook result (otherwise nobody would accept its rejection)', () => {
     const handlers: unknown[] = [];
     const thenable = {
-      // biome-ignore lint/suspicious/noThenProperty: подделка thenable — предмет проверки
+      // biome-ignore lint/suspicious/noThenProperty: a fake thenable is the subject of the check
       then(onFulfilled?: unknown, onRejected?: unknown) {
         handlers.push(onFulfilled, onRejected);
         return thenable;
@@ -80,10 +80,10 @@ describe('хук наблюдателя', () => {
     expect(typeof handlers[1]).toBe('function');
   });
 
-  it('свойство хука — бросающий геттер: проглочено, хук не вызван', () => {
+  it('the hook property is a throwing getter: swallowed, the hook is not called', () => {
     const observer = Object.defineProperty({}, 'routed', {
       get(): never {
-        throw new Error('геттер упал');
+        throw new Error('the getter failed');
       },
     }) as { readonly routed?: (value: number) => void };
     expect(() => notify(() => observer.routed, 1)).not.toThrow();

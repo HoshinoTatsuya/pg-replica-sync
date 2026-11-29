@@ -1,14 +1,14 @@
 import { adminQuery } from './admin-query';
 
 /**
- * Оборвать на сервере соединения с этим `application_name`. В спеках — это и
- * «сервер потерял соединение зонда», и уборка: соединение, которое код забыл
- * закрыть, обрывается сервером, и процесс jest не висит на открытом сокете
- * (мутация «close ничего не закрывает» краснеет утверждением, а не зависанием).
+ * Terminate the connections with this `application_name` on the server. In the specs this is both
+ * "the server lost the probe connection" and a cleanup: a connection that the code forgot
+ * to close is terminated by the server, and the jest process does not hang on an open socket
+ * (the mutation "close closes nothing" goes red by an assertion, not by a hang).
  *
- * Выборка — в подзапросе с `OFFSET 0`: порядок условий в WHERE Postgres не
- * обещает, и `pg_terminate_backend(pid)` рядом с фильтром мог бы выполниться
- * для КАЖДОЙ строки pg_stat_activity — вместе со своим соединением и walsender'ами.
+ * The selection is in a subquery with `OFFSET 0`: Postgres does not promise the order of conditions in WHERE,
+ * and `pg_terminate_backend(pid)` next to the filter could run
+ * for EACH row of pg_stat_activity — together with its own connection and the walsenders.
  */
 export async function terminateBackends(url: string, applicationName: string): Promise<number> {
   const name = applicationName.replaceAll("'", "''");

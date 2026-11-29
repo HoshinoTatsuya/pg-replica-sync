@@ -4,19 +4,19 @@ import { join, resolve } from 'node:path';
 import * as ts from 'typescript';
 
 /**
- * Примеры README компилируются под строгими настройками потребителя (`strict`,
- * `exactOptionalPropertyTypes`, `noUncheckedIndexedAccess`) против исходников
- * пакета. Объекты приложения (пулы, запрос, ответ) примеры не создают — их
- * объявляет пролог, и только те, что пример не объявил сам. Рядом — проверки
- * типов, которых README обещает: пул в `commitAndIssueToken` не принимается,
- * необязательное поле принимает `undefined`, `stats()` — без `bigint`.
+ * The README examples compile under the strict settings of a consumer (`strict`,
+ * `exactOptionalPropertyTypes`, `noUncheckedIndexedAccess`) against the sources of the
+ * package. The examples do not create application objects (pools, a request, a response) — they are
+ * declared by the prologue, and only those that the example did not declare itself. Next to them are checks
+ * of the types that the README promises: a pool is not accepted in `commitAndIssueToken`,
+ * an optional field accepts `undefined`, `stats()` has no `bigint`.
  */
 jest.setTimeout(60_000);
 
 const ROOT = resolve(__dirname, '..');
 const PACKAGE_ENTRY = join(ROOT, 'src', 'index.ts');
 
-/** Имена приложения, которые примеры берут готовыми, и их объявления. */
+/** The application names that the examples take ready-made, and their declarations. */
 const APP_DECLARATIONS: Readonly<Record<string, string>> = {
   primaryPool: 'declare const primaryPool: Pool;',
   replica1Pool: 'declare const replica1Pool: Pool;',
@@ -46,7 +46,7 @@ const declaredIn = (code: string): Set<string> =>
 const withPrelude = (code: string): string => {
   const own = declaredIn(code);
   const prelude = [
-    // Пример, сам импортирующий из pg (быстрый старт создаёт пулы), получает свой импорт, а не двойной.
+    // An example that imports from pg itself (the quick start creates pools) gets its own import, not a double one.
     ...(/from 'pg';/.test(code) ? [] : ["import type { Pool } from 'pg';"]),
     "import type { ReplicaRouter as PreludeRouter } from '@hoshinotatsuya/pg-replica-sync';",
     ...Object.entries(APP_DECLARATIONS)
@@ -56,7 +56,7 @@ const withPrelude = (code: string): string => {
   return `${prelude.join('\n')}\n${code}\nexport {};\n`;
 };
 
-/** Диагностики компиляции набора файлов в памяти (пути — внутри пакета, импорт пакета — на исходники). */
+/** Compile diagnostics of a set of files in memory (the paths are inside the package, the package import points to the sources). */
 const compile = (files: Readonly<Record<string, string>>): string[] => {
   const options: ts.CompilerOptions = {
     target: ts.ScriptTarget.ES2023,
@@ -100,14 +100,14 @@ const compile = (files: Readonly<Record<string, string>>): string[] => {
     });
 };
 
-describe('примеры README', () => {
-  // Выборка не выродилась: число блоков ts в каждом README названо явно (быстрый старт, балансировщик,
-  // вместе с pg-runtime, метрики); README.ru.md — те же примеры.
+describe('README examples', () => {
+  // The sample did not degenerate: the number of ts blocks in each README is named explicitly (the quick start, the balancer,
+  // together with pg-runtime, metrics); README.ru.md has the same examples.
   it.each([
     ['README.md', 4],
     ['README.ru.md', 4],
   ])(
-    '%s: каждый блок ts компилируется под strict + exactOptionalPropertyTypes + noUncheckedIndexedAccess',
+    '%s: each ts block compiles under strict + exactOptionalPropertyTypes + noUncheckedIndexedAccess',
     (file, count) => {
       const blocks = readmeBlocks(file);
       expect(blocks.length).toBe(count);
@@ -118,11 +118,11 @@ describe('примеры README', () => {
     },
   );
 
-  it('README.ru.md приводит те же примеры, что README.md', () => {
+  it('README.ru.md gives the same examples as README.md', () => {
     expect(readmeBlocks('README.ru.md')).toEqual(readmeBlocks('README.md'));
   });
 
-  it('обещания типов: пул в commitAndIssueToken — ошибка, undefined в необязательном поле — нет, stats() без bigint', () => {
+  it('type promises: a pool in commitAndIssueToken is an error, undefined in an optional field is not, stats() has no bigint', () => {
     const contract = `
 import { Pool, type PoolClient } from 'pg';
 import { ReplicaRouter, type RouterStats } from '@hoshinotatsuya/pg-replica-sync';
@@ -136,13 +136,13 @@ const router = new ReplicaRouter<Pool>({
   stateTtlMs: cfg.stateTtlMs,
 });
 export const viaClient: Promise<string> = router.commitAndIssueToken(client);
-// @ts-expect-error — пул не клиент транзакции: COMMIT ушёл бы на случайное соединение
+// @ts-expect-error — a pool is not a transaction client: COMMIT would go to a random connection
 export const viaPool = router.commitAndIssueToken(pool);
 type HasBigint<T> = T extends bigint ? true : T extends object ? { [K in keyof T]: HasBigint<T[K]> }[keyof T] : false;
 export const noBigint: true extends HasBigint<RouterStats> ? never : true = true;
 `;
     expect(compile({ '__type_contract.ts': contract })).toEqual([]);
-    // Контроль: без @ts-expect-error пул — ошибка именно о пуле (проверка видит тип, а не молчит).
+    // Control: without @ts-expect-error a pool is an error exactly about the pool (the check sees the type rather than staying silent).
     const errors = compile({
       '__type_contract_control.ts': contract.replace('// @ts-expect-error', '//'),
     });

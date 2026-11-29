@@ -14,10 +14,10 @@ import { waitForReplicas } from './testing/wait-for-replicas';
 import { TokenCodec } from './token-codec';
 
 /**
- * Топологии кроме «реплика мастера»: каскадная реплика (реплика реплики) и
- * реплика только через архив WAL. Каскадная видит линию времени своим
- * приёмником WAL и годится; архивная приёмника не имеет — линия времени не
- * доказана, и она исключается, даже воспроизведя позицию токена.
+ * Topologies other than "a replica of the primary": a cascading replica (a replica of a replica) and
+ * a replica only through the WAL archive. A cascading one sees the timeline with its own
+ * WAL receiver and fits; an archive one has no receiver — the timeline is not
+ * proven, and it is excluded even having replayed the token position.
  */
 jest.setTimeout(60_000);
 
@@ -59,7 +59,7 @@ const writeAndToken = async (router: ReplicaRouter<string>, id: number): Promise
 const lsnOf = (token: string): bigint => {
   const decoded = new TokenCodec([SPEC_SECRET]).decode(token);
   if (decoded.kind !== 'position') {
-    throw new Error(`токен без позиции: ${decoded.kind}`);
+    throw new Error(`a token without a position: ${decoded.kind}`);
   }
   return decoded.position.lsn;
 };
@@ -73,8 +73,8 @@ afterEach(async () => {
   await Promise.all(pools.splice(0).map((created) => created.end()));
 });
 
-describe('каскадная реплика и реплика через архив WAL', () => {
-  it('каскадная реплика воспроизвела токен — чтение на неё, и запись там видна', async () => {
+describe('a cascading replica and a replica through the WAL archive', () => {
+  it('the cascading replica replayed the token — the read goes to it, and the write is visible there', async () => {
     const router = makeRouter([{ name: 'cascade', connection: APP.cascade }]);
     const token = await writeAndToken(router, 1);
     await waitForReplicas(env.primary, [env.replica1, env.cascade]);
@@ -93,10 +93,10 @@ describe('каскадная реплика и реплика через арх�
     expect((await router.route()).node).toBe('cascade');
   });
 
-  it('реплика только через архив воспроизвела позицию токена — всё равно исключена: линия времени без приёмника WAL не доказана', async () => {
+  it('a replica only through the archive replayed the token position — still excluded: the timeline is not proven without a WAL receiver', async () => {
     const router = makeRouter([{ name: 'archive', connection: APP.archive }]);
     const token = await writeAndToken(router, 2);
-    // Сегмент с записью уходит в архив только после переключения.
+    // The segment with the write goes to the archive only after a switch.
     await adminQuery(env.primary, 'SELECT pg_switch_wal()');
     await waitForReplay(env.archive, lsnOf(token), 30_000);
 

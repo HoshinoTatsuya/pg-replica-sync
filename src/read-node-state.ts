@@ -6,15 +6,15 @@ import type { NodeState } from './types/node-state.type';
 import { walLayoutOf } from './wal-layout-of';
 
 /**
- * Строка зонда (`PROBE_SQL.STATE`) → состояние узла. Всё, что не разобралось,
- * — `null` (а пауза — «на паузе»): «не смогли определить» дальше исключает
- * реплику. Ответ без булева `in_recovery` — не ответ Postgres: отказ зонда.
+ * A probe row (`PROBE_SQL.STATE`) → the node state. Everything that did not parse
+ * is `null` (and a pause is "paused"): "could not determine" then excludes
+ * the replica. An answer without a boolean `in_recovery` is not a Postgres answer: a probe refusal.
  */
 export function readNodeState(row: unknown): NodeState {
   const value = (row ?? {}) as Record<string, unknown>;
   const inRecovery = value.in_recovery;
   if (typeof inRecovery !== 'boolean') {
-    throw new Error(`зонд вернул не то: in_recovery = ${JSON.stringify(inRecovery)}`);
+    throw new Error(`the probe returned something wrong: in_recovery = ${JSON.stringify(inRecovery)}`);
   }
   const systemId =
     typeof value.system_id === 'string' && WAL_FORMAT.SYSTEM_ID.test(value.system_id)

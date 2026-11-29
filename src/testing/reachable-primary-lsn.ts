@@ -2,20 +2,20 @@ import { parseLsn } from '../parse-lsn';
 import { adminQuery } from './admin-query';
 
 /**
- * Позиция мастера, которую реплика ГАРАНТИРОВАННО воспроизведёт: конец
- * последней записанной и сброшенной на диск записи WAL. Всё, что мастер
- * записал раньше, лежит до неё.
+ * The primary position that a replica WILL replay for sure: the end of
+ * the last WAL record written and flushed to disk. Everything the primary
+ * wrote earlier lies before it.
  *
- * Позиция вставки (`pg_current_wal_insert_lsn`) для ожидания годится не всегда:
- * сразу после `pg_switch_wal` и когда последняя запись кончилась ровно на
- * границе страницы она стоит ЗА заголовком новой страницы, где записи ещё нет,
- * а воспроизведение реплики — на самой границе. Такую позицию реплика
- * «догоняет» только со следующей записью WAL — фоновым снимком транзакций раз
- * в 15 с (замер: 13 и 15 с после переключения сегмента), — и ожидание с
- * потолком в 10 с то проходило, то нет. Поэтому: записать маркер
- * (транзакционное сообщение — его COMMIT сбрасывает WAL на диск) и взять
- * позицию, когда вставка совпала со сброшенной, — она и конец записи, и та
- * позиция, которую получит следующий токен.
+ * The insert position (`pg_current_wal_insert_lsn`) does not always fit for waiting:
+ * right after `pg_switch_wal` and when the last record ended exactly on a
+ * page boundary it stands BEHIND the header of the new page, where there is no record yet,
+ * while the replica replay is at the boundary itself. A replica "catches up with" such a position
+ * only with the next WAL record — a background snapshot of transactions once
+ * per 15 s (measured: 13 and 15 s after a segment switch) — and a wait with
+ * a 10 s ceiling sometimes passed and sometimes did not. Hence: write a marker
+ * (a transactional message — its COMMIT flushes WAL to disk) and take the
+ * position when the insert one equals the flushed one — it is both the end of a record and the
+ * position that the next token will get.
  */
 export async function reachablePrimaryLsn(primaryUrl: string): Promise<bigint> {
   let last = '';
@@ -26,12 +26,12 @@ export async function reachablePrimaryLsn(primaryUrl: string): Promise<bigint> {
       'SELECT pg_current_wal_insert_lsn()::text AS inserted, pg_current_wal_flush_lsn()::text AS flushed',
     );
     if (row === undefined) {
-      throw new Error('позиции мастера не ответили');
+      throw new Error('the primary positions did not answer');
     }
     if (row.inserted === row.flushed) {
       return parseLsn(row.flushed);
     }
-    last = `вставка ${row.inserted}, сброшено ${row.flushed}`;
+    last = `inserted ${row.inserted}, flushed ${row.flushed}`;
   }
-  throw new Error(`позиция вставки мастера не совпала со сброшенной за 5 маркеров: ${last}`);
+  throw new Error(`the primary insert position did not equal the flushed one within 5 markers: ${last}`);
 }

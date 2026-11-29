@@ -1,9 +1,9 @@
 import type { Client } from 'pg';
 
 /**
- * Закрыть сокет соединения сразу. `client.end()` шлёт Terminate и ждёт сервер:
- * на замёрзшей сети он висел бы до таймаута TCP и держал бы цикл событий.
- * Сокет берётся по форме: у pg это `client.connection.stream`.
+ * Close the connection socket right away. `client.end()` sends Terminate and waits for the server:
+ * on a frozen network it would hang until the TCP timeout and would hold the event loop.
+ * The socket is taken by shape: in pg it is `client.connection.stream`.
  */
 export function destroyClient(client: Client): void {
   const stream = (client as unknown as { connection?: { stream?: { destroy?: () => void } } }).connection

@@ -24,9 +24,9 @@ import type { RouteDecision } from './types/route-decision.type';
 import type { RouterObserver } from './types/router-observer.type';
 
 /**
- * Узел меняется под маршрутизатором: соединение зонда оборвано (перезапуск
- * реплики), приёмник WAL реплики стоит (мастер ей недоступен), за адресом —
- * другой сервер или балансировщик над несколькими.
+ * A node changes under the router: the probe connection is torn (a replica
+ * restart), the replica WAL receiver is stopped (the primary is unreachable for it), behind the address is
+ * another server or a balancer over several.
  */
 jest.setTimeout(60_000);
 
@@ -53,7 +53,7 @@ const pool = (url: string): Pool => {
   return created;
 };
 
-/** Своё `application_name` соединений зонда: их можно найти и оборвать на сервере. */
+/** An own `application_name` of the probe connections: they can be found and terminated on the server. */
 const probeName = (): string => {
   const name = `spec-node-${randomUUID().slice(0, 8)}`;
   applicationNames.push(name);
@@ -96,7 +96,7 @@ const writeAndToken = async (router: ReplicaRouter<string>): Promise<{ id: numbe
   }
 };
 
-/** Решение, как только оно перестало быть «эта реплика»: потеря соединения доходит до клиента асинхронно. */
+/** The decision as soon as it stopped being "this replica": a connection loss reaches the client asynchronously. */
 const untilNotReplica = (
   router: ReplicaRouter<string>,
   token: string,
@@ -132,15 +132,15 @@ afterEach(async () => {
   }
 });
 
-describe('соединение зонда реплики оборвано (перезапуск, сеть)', () => {
-  it('состояние, снятое через оборванное соединение, больше не используется: решение — по свежему зонду', async () => {
+describe('the replica probe connection is torn (a restart, the network)', () => {
+  it('a state taken through a torn connection is no longer used: the decision is by a fresh probe', async () => {
     const name = probeName();
     const router = makeRouter([{ name: 'r1', connection: APP.r1 }], name);
     const { token } = await writeAndToken(router);
     await waitForReplicas(env.primary, [env.replica1]);
     expect((await router.route(token)).node).toBe('r1');
 
-    // Свежий зонд покажет паузу; кэш (часы стоят — сам он не истечёт) помнит «догнала».
+    // A fresh probe will show the pause; the cache (the clock stands still — it will not expire by itself) remembers "caught up".
     await adminQuery(env.replica1, 'SELECT pg_wal_replay_pause()');
     expect(await terminateBackends(env.replica1, name)).toBe(1);
 
@@ -150,8 +150,8 @@ describe('соединение зонда реплики оборвано (пе�
   });
 });
 
-describe('приёмник WAL реплики стоит (мастер ей недоступен)', () => {
-  it('линия времени этого же экземпляра реплики известна — чтение с токеном идёт на реплику, а не на мастер', async () => {
+describe('the replica WAL receiver is stopped (the primary is unreachable for it)', () => {
+  it('the timeline of the same replica instance is known — a read with a token goes to the replica, not to the primary', async () => {
     const router = makeRouter([{ name: 'r1', connection: APP.r1 }], probeName());
     const { id, token } = await writeAndToken(router);
     await waitForReplicas(env.primary, [env.replica1]);
@@ -169,14 +169,14 @@ describe('приёмник WAL реплики стоит (мастер ей не
     );
     expect(seen?.found).toBe(true);
 
-    // Контроль: маршрутизатор, не видевший линию времени этой реплики, её не угадывает.
+    // Control: a router that did not see the timeline of this replica does not guess it.
     const fresh = makeRouter([{ name: 'r1', connection: APP.r1 }], probeName());
     const unknown = await fresh.route(token);
     expect(unknown.role).toBe(NODE_ROLE.primary);
     expect(unknown.excluded).toEqual([{ node: 'r1', reason: EXCLUSION_REASON.timelineUnknown }]);
   });
 
-  it('тот же адрес — уже ДРУГОЙ сервер: линия времени прежнего экземпляра не переносится', async () => {
+  it('the same address is already ANOTHER server: the timeline of the previous instance does not carry over', async () => {
     const proxy = await SwitchingProxy.start([env.replica1, env.replica2]);
     proxies.push(proxy);
     proxy.target(0);
@@ -196,8 +196,8 @@ describe('приёмник WAL реплики стоит (мастер ей не
   });
 });
 
-describe('адрес реплики — балансировщик над несколькими', () => {
-  it('решение подтверждается на соединении чтения: каждое чтение видит запись, отставший сервер отклонён', async () => {
+describe('the replica address is a balancer over several', () => {
+  it('the decision is confirmed on the read connection: each read sees the write, the lagging server is rejected', async () => {
     const proxy = await SwitchingProxy.start([env.replica1, env.replica2]);
     proxies.push(proxy);
     await setApplyDelay(env.replica2, '1h');
@@ -229,10 +229,10 @@ describe('адрес реплики — балансировщик над нес
       }
     }
     expect(reads.map((read) => read.seen)).toEqual(Array.from({ length: 10 }, () => true));
-    // Балансировщик по кругу: часть соединений чтения попала на отставший сервер и отклонена.
+    // A round-robin balancer: some read connections got to the lagging server and were rejected.
     expect(reads.filter((read) => read.confirmed).length).toBeGreaterThanOrEqual(3);
     expect(reads.filter((read) => !read.confirmed).length).toBeGreaterThanOrEqual(3);
-    // Отказы confirm видны в счётчиках и в хуке, с причиной: решение «реплика» уже посчитано в reads.
+    // confirm refusals are visible in the counters and in the hook, with a reason: the "replica" decision is already counted in reads.
     const confirms = router.stats().confirms;
     expect(confirms.confirmed).toBe(reads.filter((read) => read.confirmed).length);
     expect(confirms.rejected).toBe(reads.filter((read) => !read.confirmed).length);
@@ -240,7 +240,7 @@ describe('адрес реплики — балансировщик над нес
     expect(confirmEvents.map((event) => event.confirmed)).toEqual(reads.map((read) => read.confirmed));
   });
 
-  it('запрос подтверждения отказал или не ответил — «нет» (чтение с мастера), с причиной unavailable и ошибкой в хуке', async () => {
+  it('the confirmation query was refused or did not answer — "no" (a read from the primary), with the reason unavailable and an error in the hook', async () => {
     const events: ConfirmEvent[] = [];
     const router = makeRouter([{ name: 'r1', connection: APP.r1 }], probeName(), {
       confirmed: (event) => events.push(event),
@@ -249,20 +249,20 @@ describe('адрес реплики — балансировщик над нес
     await waitForReplicas(env.primary, [env.replica1]);
     const decision = await router.route(token);
     expect(decision.role).toBe(NODE_ROLE.replica);
-    const failing = { query: () => Promise.reject(new Error('соединение чтения оборвано')) };
+    const failing = { query: () => Promise.reject(new Error('the read connection is torn')) };
     const silent = { query: () => new Promise<never>(() => undefined) };
     expect(await router.confirm(decision, failing)).toBe(false);
     expect(await router.confirm(decision, silent)).toBe(false);
     expect(await router.confirm(decision, pool(APP.r1))).toBe(true);
     expect(router.stats().confirms).toEqual({ confirmed: 1, rejected: 2, reasons: { unavailable: 2 } });
     expect(events.map((event) => [event.confirmed, event.reason, event.error?.message])).toEqual([
-      [false, EXCLUSION_REASON.unavailable, 'соединение чтения оборвано'],
-      [false, EXCLUSION_REASON.unavailable, 'состояние узла не определилось за 1000 мс'],
+      [false, EXCLUSION_REASON.unavailable, 'the read connection is torn'],
+      [false, EXCLUSION_REASON.unavailable, 'the node state was not determined within 1000 ms'],
       [true, null, undefined],
     ]);
   });
 
-  it('экземпляр сервера не зависит от DateStyle и TimeZone сессии: зонд и соединение чтения видят один экземпляр', async () => {
+  it('the server instance does not depend on the DateStyle and TimeZone of the session: the probe and the read connection see one instance', async () => {
     const instances: (string | null)[] = [];
     for (const settings of [
       "SET TimeZone = 'UTC'; SET DateStyle = 'ISO, MDY'",
@@ -282,7 +282,7 @@ describe('адрес реплики — балансировщик над нес
     expect(instances[1]).toBe(instances[0]);
   });
 
-  it('решение «мастер» подтверждать не нужно; чужое решение — отказ', async () => {
+  it('a "primary" decision needs no confirmation; a foreign decision is a refusal', async () => {
     const router = makeRouter([{ name: 'r1', connection: APP.r1 }], probeName());
     const other = makeRouter([{ name: 'r1', connection: APP.r1 }], probeName());
     const replicaPool = pool(APP.r1);
@@ -299,7 +299,7 @@ describe('адрес реплики — балансировщик над нес
     const toReplica = await other.route(token);
     expect(toReplica.role).toBe(NODE_ROLE.replica);
     expect(toReplica.mustConfirm).toBe(false);
-    await expect(router.confirm(toReplica, replicaPool)).rejects.toThrow('не этим маршрутизатором');
+    await expect(router.confirm(toReplica, replicaPool)).rejects.toThrow('not issued by this router');
     expect(await other.confirm(toReplica, replicaPool)).toBe(true);
   });
 });

@@ -1,11 +1,11 @@
 import { setTimeout as sleep } from 'node:timers/promises';
 
 /**
- * Повторять `read`, пока `still(значение)` верно, но не дольше `ceilingMs`;
- * вернуть последнее значение. Для того, что доходит асинхронно (обрыв
- * соединения сервером — до клиента). Потолок по времени, а не по числу опытов;
- * не дождались — возвращается прежнее значение, и утверждение спеки краснеет
- * им, а не таймаутом jest.
+ * Repeat `read` while `still(value)` is true, but no longer than `ceilingMs`;
+ * return the last value. For what arrives asynchronously (a termination of a
+ * connection by the server — to the client). The ceiling is by time, not by the number of attempts;
+ * if it did not happen, the previous value is returned, and the spec assertion goes red
+ * by it, not by a jest timeout.
  */
 export async function untilChanged<T>(
   read: () => Promise<T>,

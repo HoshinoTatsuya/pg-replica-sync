@@ -1,4 +1,4 @@
-/** Зонд узла не уложился в потолок: соединение оборвано, узел считается недоступным. */
+/** A node probe did not fit into the ceiling: the connection is torn, the node is considered unavailable. */
 export class ProbeTimeoutError extends Error {
   override readonly name = 'ProbeTimeoutError';
 
@@ -6,6 +6,6 @@ export class ProbeTimeoutError extends Error {
     readonly node: string,
     readonly timeoutMs: number,
   ) {
-    super(`зонд узла ${node} не ответил за ${timeoutMs} мс`);
+    super(`the probe of the node ${node} did not answer within ${timeoutMs} ms`);
   }
 }

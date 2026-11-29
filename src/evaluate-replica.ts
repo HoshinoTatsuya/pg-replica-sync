@@ -6,9 +6,9 @@ import type { ProbeOutcome } from './types/probe-outcome.type';
 import type { ReplicaRequirement } from './types/replica-requirement.type';
 
 /**
- * Подходит ли реплика: `null` — да, иначе причина. Допуск — только когда КАЖДОЕ
- * условие установлено: «не смогли определить» любое поле — исключение.
- * Порядок проверок задаёт, какая причина назовётся, когда их несколько.
+ * Whether a replica fits: `null` means yes, otherwise the reason. Admission happens only when EACH
+ * condition is established: "could not determine" for any field is an exclusion.
+ * The order of the checks sets which reason is named when there are several.
  */
 export function evaluateReplica(
   outcome: ProbeOutcome,

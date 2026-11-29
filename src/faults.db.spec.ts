@@ -19,10 +19,10 @@ import { TokenCodec } from './token-codec';
 import type { ProbeEvent } from './types/probe-event.type';
 
 /**
- * Отказы на настоящей репликации: недоступная реплика, реплика за
- * замёрзшим прокси, роль без прав на состояние приёмника WAL, испорченные и
- * чужие токены. Каждый отказ — исключение реплики с потолком времени, итог —
- * мастер, а не зависание и не «реплика».
+ * Refusals on a real replication: an unavailable replica, a replica behind a
+ * frozen proxy, a role without privileges on the WAL receiver state, corrupted and
+ * foreign tokens. Each refusal is an exclusion of the replica with a time ceiling, the outcome is
+ * the primary, not a hang and not "a replica".
  */
 jest.setTimeout(60_000);
 
@@ -34,7 +34,7 @@ const APP = {
   r2: asRole(env.replica2, 'app'),
 };
 
-/** Момент выдачи токенов, собранных спекой, и часы выдачи маршрутизатора: токены не просрочены. */
+/** The issue moment of the tokens built by the spec, and the issue clock of the router: the tokens are not expired. */
 const ISSUED_AT = 1_700_000_000_000;
 
 let table: string;
@@ -65,7 +65,7 @@ const makeRouter = (
   return router;
 };
 
-/** Пул мастера под ролью приложения: токен после COMMIT, который уже вернулся. */
+/** The primary pool under the application role: a token after a COMMIT that has already returned. */
 const primaryPool = (): Pool => {
   const created = new Pool({ connectionString: APP.primary, max: 1 });
   created.on('error', () => undefined);
@@ -73,17 +73,17 @@ const primaryPool = (): Pool => {
   return created;
 };
 
-/** Запись на мастере; возвращается, когда перечисленные реплики её воспроизвели. */
+/** A write on the primary; returns when the listed replicas have replayed it. */
 const writeReplayed = async (id: number, replicas: readonly string[]): Promise<void> => {
   await adminQuery(env.primary, `INSERT INTO ${table} (id) VALUES (${id})`);
   await waitForReplicas(env.primary, replicas);
 };
 
 /**
- * Запись, токен после неё и ожидание, пока реплики воспроизведут позицию токена.
- * Токен берётся ДО ожидания: взятый после, он включал бы фоновую запись WAL
- * мастера, случившуюся за время ожидания (Postgres 18 — снимок транзакций,
- * автоочистка), и реплика законно оказывалась бы «позади» — флак, а не дефект.
+ * A write, the token after it and a wait until the replicas replay the token position.
+ * The token is taken BEFORE the wait: taken after, it would include a background WAL record
+ * of the primary that happened during the wait (Postgres 18 — a transaction snapshot,
+ * autovacuum), and the replica would legitimately turn out to be "behind" — a flake, not a defect.
  */
 const writeTokenReplayed = async (
   router: ReplicaRouter<string>,
@@ -98,7 +98,7 @@ const writeTokenReplayed = async (
 
 beforeAll(async () => {
   table = await createSharedTable(env.primary, [env.replica1, env.replica2]);
-  // Идемпотентно: спеки идут и повторно на той же топологии (своя топология, мутационный прогон).
+  // Idempotent: the specs also run repeatedly on the same topology (an own topology, a mutation run).
   await adminQuery(
     env.primary,
     "DO $$ BEGIN IF NOT EXISTS (SELECT FROM pg_roles WHERE rolname = 'plain') THEN CREATE ROLE plain LOGIN PASSWORD 'plain'; END IF; END $$",
@@ -116,8 +116,8 @@ afterEach(async () => {
   await Promise.all(pools.splice(0).map((pool) => pool.end()));
 });
 
-describe('реплика недоступна или заморожена', () => {
-  it('отказ соединения — реплика исключена, чтение на другую; повторно не опрашивается до потолка', async () => {
+describe('a replica is unavailable or frozen', () => {
+  it('a connection refusal — the replica is excluded, the read goes to another one; it is not polled again until the ceiling', async () => {
     const dead = `postgres://app:app@127.0.0.1:${await closedPort()}/postgres`;
     const router = makeRouter([
       { name: 'dead', connection: dead },
@@ -134,7 +134,7 @@ describe('реплика недоступна или заморожена', () =
     expect(router.stats().probes.failed).toBe(failed);
   });
 
-  it('замёрзший прокси: зонд обрывается по потолку, чтение на мастер; после thaw — снова реплика', async () => {
+  it('a frozen proxy: the probe is cut at the ceiling, the read goes to the primary; after thaw — a replica again', async () => {
     const target = new URL(env.replica1);
     const proxy = await FaultProxy.start({ host: target.hostname, port: Number(target.port) });
     proxies.push(proxy);
@@ -161,7 +161,7 @@ describe('реплика недоступна или заморожена', () =
     expect(frozen.excluded).toEqual([{ node: 'r1', reason: EXCLUSION_REASON.unavailable }]);
     expect(failures.map((error) => error.constructor)).toEqual([ProbeTimeoutError]);
 
-    // Второе чтение в окне повтора не ждёт потолок зонда снова: отказ из кэша.
+    // The second read in the retry window does not wait for the probe ceiling again: the refusal comes from the cache.
     const again = await router.route(token);
     expect(again.role).toBe(NODE_ROLE.primary);
     expect(failures.length).toBe(1);
@@ -174,7 +174,7 @@ describe('реплика недоступна или заморожена', () =
   });
 });
 
-describe('медленная, но живая реплика против мёртвой', () => {
+describe('a slow but alive replica versus a dead one', () => {
   const viaProxy = async (latencyMs: number | 'frozen'): Promise<{ proxy: FaultProxy; url: string }> => {
     const target = new URL(env.replica1);
     const proxy = await FaultProxy.start({ host: target.hostname, port: Number(target.port) });
@@ -193,7 +193,7 @@ describe('медленная, но живая реплика против мёр
   const attempts = async (router: ReplicaRouter<string>): Promise<string[]> => {
     const seen: string[] = [];
     for (let i = 0; i < 10; i += 1) {
-      // Отказ из кэша истёк — следующее чтение зондирует снова.
+      // The refusal from the cache expired — the next read probes again.
       now += 10_000;
       const decision = await router.route();
       seen.push(
@@ -204,8 +204,8 @@ describe('медленная, но живая реплика против мёр
     return seen;
   };
 
-  it('установка соединения дольше потолка зонда, запрос — короче: соединение доживает, следующий зонд — на нём, реплика годится', async () => {
-    // 150 мс на каждый кусок: запрос зонда ≈ 300 мс, установка (несколько обменов) ≈ 900 мс.
+  it('connection establishment longer than the probe ceiling, the query shorter: the connection lives on, the next probe uses it, the replica fits', async () => {
+    // 150 ms per chunk: the probe query ≈ 300 ms, the establishment (several exchanges) ≈ 900 ms.
     const { url } = await viaProxy(150);
     const router = makeRouter([{ name: 'r1', connection: url }], { probeTimeoutMs: 600 });
     const seen = await attempts(router);
@@ -213,7 +213,7 @@ describe('медленная, но живая реплика против мёр
     expect(seen.slice(-3)).toEqual(['replica', 'replica', 'replica']);
   });
 
-  it('двойник: замёрзшая реплика остаётся unavailable, а её соединение рвётся по connectTimeoutMs и открывается заново', async () => {
+  it('a twin: a frozen replica stays unavailable, and its connection is torn at connectTimeoutMs and opened anew', async () => {
     const { proxy, url } = await viaProxy('frozen');
     const router = new ReplicaRouter<string>({
       primary: { name: 'primary', connection: APP.primary, target: 'primary' },
@@ -227,13 +227,13 @@ describe('медленная, но живая реплика против мёр
     routers.push(router);
     const seen = await attempts(router);
     expect(seen).toEqual(Array.from({ length: 10 }, () => EXCLUSION_REASON.unavailable));
-    // Не одно вечное соединение: по потолку установки оно рвётся, следующий зонд открывает новое.
+    // Not one eternal connection: at the establishment ceiling it is torn, the next probe opens a new one.
     expect(proxy.stats().accepted).toBeGreaterThanOrEqual(3);
   });
 });
 
-describe('не смогли определить — мастер', () => {
-  it('роль без pg_read_all_stats не видит линию времени реплики: исключение с этой причиной, не допуск', async () => {
+describe('could not determine — the primary', () => {
+  it('a role without pg_read_all_stats does not see the replica timeline: an exclusion with this reason, not an admission', async () => {
     const router = makeRouter([
       { name: 'r1', connection: asRole(env.replica1, 'plain') },
       { name: 'r2', connection: asRole(env.replica2, 'plain') },
@@ -249,7 +249,7 @@ describe('не смогли определить — мастер', () => {
     }
   });
 
-  it('токен записан не на мастере (узел в recovery) — токен «только мастер»', async () => {
+  it('a token written not on the primary (the node is in recovery) — a "primary only" token', async () => {
     const unresolved: Error[] = [];
     const router = new ReplicaRouter<string>({
       primary: { name: 'primary', connection: APP.primary, target: 'primary' },
@@ -270,8 +270,8 @@ describe('не смогли определить — мастер', () => {
   });
 });
 
-describe('токен до COMMIT', () => {
-  it('токен, запрошенный внутри незакоммиченной транзакции с записью, — «только мастер»', async () => {
+describe('a token before COMMIT', () => {
+  it('a token requested inside an uncommitted transaction with a write is "primary only"', async () => {
     const unresolved: Error[] = [];
     const router = new ReplicaRouter<string>({
       primary: { name: 'primary', connection: APP.primary, target: 'primary' },
@@ -292,7 +292,7 @@ describe('токен до COMMIT', () => {
 
       expect(new TokenCodec([SECRET]).decode(early)).toMatchObject({ kind: 'unresolved' });
       expect(unresolved.map((error) => error.message)).toEqual([
-        'транзакция с записью ещё не закоммичена: позиция её коммита неизвестна',
+        'a transaction with a write is not committed yet: the position of its commit is unknown',
       ]);
       expect(new TokenCodec([SECRET]).decode(late).kind).toBe('position');
     } finally {
@@ -301,7 +301,7 @@ describe('токен до COMMIT', () => {
   });
 });
 
-describe('испорченный и чужой токен — мастер', () => {
+describe('a corrupted and a foreign token — the primary', () => {
   const route = async (token: string) => {
     const router = makeRouter([
       { name: 'r1', connection: APP.r1 },
@@ -313,14 +313,14 @@ describe('испорченный и чужой токен — мастер', () 
   };
 
   it.each([
-    ['мусор', 'garbage'],
+    ['garbage', 'garbage'],
     [
-      'обрезан',
+      'truncated',
       `${new TokenCodec([SECRET]).encode({ systemId: '1', timeline: 1, lsn: 0n }, ISSUED_AT).slice(0, -3)}`,
     ],
     [
-      'подписан чужим ключом',
-      new TokenCodec(['другой-ключ-подписи-0123456789abcdef']).encode(
+      'signed with a foreign key',
+      new TokenCodec(['another-signing-key-0123456789abcdef']).encode(
         { systemId: '1', timeline: 1, lsn: 0n },
         ISSUED_AT,
       ),
@@ -331,7 +331,7 @@ describe('испорченный и чужой токен — мастер', () 
     expect(decision.reason).toBe(ROUTE_REASON.tokenInvalid);
   });
 
-  it('подписан верно, но другим кластером (system identifier) — token-foreign, каждая реплика other-cluster', async () => {
+  it('signed correctly, but by another cluster (system identifier) — token-foreign, each replica other-cluster', async () => {
     const decision = await route(
       new TokenCodec([SECRET]).encode({ systemId: '1', timeline: 1, lsn: 0n }, ISSUED_AT),
     );
@@ -343,7 +343,7 @@ describe('испорченный и чужой токен — мастер', () 
     ]);
   });
 
-  it('позиция «из будущего» относительно всех узлов — мастер с этой причиной, не «реплика догнала»', async () => {
+  it('a position "from the future" relative to all nodes — the primary with this reason, not "the replica caught up"', async () => {
     const [row] = await adminQuery<{ id: string }>(
       env.primary,
       'SELECT system_identifier::text AS id FROM pg_control_system()',

@@ -3,10 +3,10 @@ import { setTimeout as sleep } from 'node:timers/promises';
 import { adminQuery } from './admin-query';
 
 /**
- * Остановить приёмник WAL реплики — так реплика видит недоступный мастер:
- * `primary_conninfo = ''`, приёмник уходит, `pg_stat_wal_receiver` пуст.
- * Возвращает функцию, которая возвращает прежний `primary_conninfo` и ждёт,
- * пока приёмник снова покажет линию времени. Потолки — по времени, с причиной.
+ * Stop the WAL receiver of a replica — this way the replica sees an unreachable primary:
+ * `primary_conninfo = ''`, the receiver goes away, `pg_stat_wal_receiver` is empty.
+ * Returns a function that restores the previous `primary_conninfo` and waits
+ * until the receiver shows the timeline again. The ceilings are by time, with a reason.
  */
 export async function stopWalReceiver(replicaUrl: string): Promise<() => Promise<void>> {
   const [row] = await adminQuery<{ conninfo: string }>(
@@ -15,7 +15,7 @@ export async function stopWalReceiver(replicaUrl: string): Promise<() => Promise
   );
   const conninfo = row?.conninfo ?? '';
   if (conninfo === '') {
-    throw new Error('у реплики нет primary_conninfo: останавливать нечего');
+    throw new Error('the replica has no primary_conninfo: there is nothing to stop');
   }
   const waitReceiver = async (running: boolean): Promise<void> => {
     const deadline = Date.now() + 15_000;
@@ -29,7 +29,7 @@ export async function stopWalReceiver(replicaUrl: string): Promise<() => Promise
       }
       await sleep(50);
     }
-    throw new Error(`приёмник WAL реплики не ${running ? 'поднялся' : 'остановился'} за 15 с`);
+    throw new Error(`the replica WAL receiver did not ${running ? 'start' : 'stop'} within 15 s`);
   };
   await adminQuery(replicaUrl, "ALTER SYSTEM SET primary_conninfo = ''");
   await adminQuery(replicaUrl, 'SELECT pg_reload_conf()');

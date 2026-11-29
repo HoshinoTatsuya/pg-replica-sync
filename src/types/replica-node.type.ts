@@ -1,19 +1,19 @@
 import type { ClientConfig } from 'pg';
 
 /**
- * Узел: имя (метка метрик), адрес для зонда состояния и `target` — то, чем
- * вызывающий читает с этого узла (свой пул, drizzle, что угодно). Зонд ходит
- * СВОИМ соединением: его можно оборвать по потолку, не трогая пул приложения.
+ * A node: a name (a metric label), an address for the state probe and `target` — what
+ * the caller reads from this node with (its own pool, drizzle, anything). The probe goes
+ * through ITS OWN connection: it can be torn at the ceiling without touching the application pool.
  */
 export interface ReplicaNode<TTarget> {
   readonly name: string;
   readonly connection: string | ClientConfig;
   readonly target: TTarget;
   /**
-   * Адрес ведёт не на ОДИН сервер, а на балансировщик над несколькими репликами
-   * (сервис «только чтение», прокси, читающая точка облака). Зонд видит один
-   * сервер, а чтение уходит на любой, поэтому решение «реплика» по такому узлу
-   * обязано подтверждаться на соединении чтения: `decision.mustConfirm` и
+   * The address leads not to ONE server but to a balancer over several replicas
+   * (a "read only" service, a proxy, a cloud read endpoint). The probe sees one
+   * server, while a read goes to any of them, so a "replica" decision for such a node
+   * must be confirmed on the read connection: `decision.mustConfirm` and
    * `router.confirm(decision, connection)`.
    */
   readonly balanced?: boolean | undefined;

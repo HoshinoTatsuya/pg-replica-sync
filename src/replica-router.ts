@@ -40,30 +40,30 @@ import type { SqlQueryExecutor } from './types/sql-query-executor.type';
 import type { WalPosition } from './types/wal-position.type';
 
 /**
- * Маршрутизатор чтений «читаешь свои записи»: после записи — токен с
- * соединения, на котором прошёл COMMIT (`issueToken(client)` или
- * `commitAndIssueToken(client)`), чтение с токеном — `route(token)`. Реплика
- * выбирается, только если доказано, что она догнала позицию токена на той же
- * линии времени того же кластера; всё, что не удалось установить, — мастер. Без
- * токена — реплика с отставанием в потолке от позиции вставки мастера.
+ * A "read your writes" router: after a write, a token from the
+ * connection on which COMMIT went through (`issueToken(client)` or
+ * `commitAndIssueToken(client)`), a read with the token is `route(token)`. A replica
+ * is chosen only if it is proven that it has caught up with the token position on the same
+ * timeline of the same cluster; everything that could not be established goes to the primary. Without
+ * a token — a replica whose lag from the primary insert position is within the ceiling.
  *
- * Состояние узлов снимается своими соединениями зонда (по одному на узел) и
- * кэшируется на `stateTtlMs`; одновременные чтения ждут один зонд узла, а новый
- * зонд узла — не чаще `minProbeIntervalMs`. Каждое `route()` укладывается в
+ * The node state is taken by own probe connections (one per node) and
+ * cached for `stateTtlMs`; concurrent reads wait for one probe of a node, and a new
+ * probe of a node happens no more often than `minProbeIntervalMs`. Each `route()` fits into
  * `probeTimeoutMs + waitForCatchUpMs`.
  */
 export class ReplicaRouter<TTarget> {
   /**
-   * Причины «мастер», которые после failover или подмены кластера не снимет ни
-   * одна реплика: такой токен держит мастер `tokenTtlMs`, затем — как без токена.
-   * Истечение — только если причина ДОКАЗАНА состоянием мастера из зонда, начатого
-   * после первой встречи процесса с позицией токена (или исключением каждой
-   * реплики как чужого кластера). Состояние, снятое раньше, о токене ничего не
-   * говорит: свежий законный токен впереди него законно, и истечение по нему
-   * отправило бы чтение на реплику без записи. Токен «без позиции» сюда НЕ
-   * входит: его позиция неизвестна, и «как без токена» могло бы отправить чтение
-   * на реплику без этой записи (с задержкой применения она в потолке отставания) —
-   * он держит мастер, пока клиент не получит новый токен.
+   * "Primary" reasons that after a failover or a cluster substitution no
+   * replica will lift: such a token holds the primary for `tokenTtlMs`, then it is handled as without a token.
+   * Expiry happens only if the reason is PROVEN by the primary state from a probe started
+   * after the process first met the token position (or by excluding each
+   * replica as another cluster). A state taken earlier says nothing about the token:
+   * a fresh legitimate token is legitimately ahead of it, and expiry based on it would
+   * send the read to a replica without the write. A token "without a position" does NOT
+   * belong here: its position is unknown, and "as without a token" could send the read
+   * to a replica without this write (with an apply delay it is within the lag ceiling) —
+   * it holds the primary until the client gets a new token.
    */
   private static readonly UNSATISFIABLE: ReadonlySet<RouteReason> = new Set<RouteReason>([
     ROUTE_REASON.tokenOtherTimeline,
@@ -71,9 +71,9 @@ export class ReplicaRouter<TTarget> {
     ROUTE_REASON.tokenAheadOfPrimary,
   ]);
 
-  /** SQLSTATE: команда транзакционного блока вне транзакции. */
+  /** SQLSTATE: a transaction block command outside a transaction. */
   private static readonly NO_ACTIVE_TRANSACTION = '25P01';
-  /** SQLSTATE: транзакция в ошибке, команды до её конца отвергаются. */
+  /** SQLSTATE: the transaction is in error, commands until its end are rejected. */
   private static readonly IN_FAILED_TRANSACTION = '25P02';
 
   private readonly codec: TokenCodec;
@@ -83,12 +83,12 @@ export class ReplicaRouter<TTarget> {
   private readonly inflight = new Map<string, Promise<ProbeSample>>();
   private readonly inflightSeq = new Map<string, number>();
   /**
-   * Позиция токена → номер зонда при первой встрече с ней (потолок частоты
-   * зондов и доказательство невыполнимости), не больше `POSITION_MEMORY`
-   * записей, вытесняется давно не встречавшаяся (LRU).
+   * Token position → the probe number at the first encounter with it (the probe frequency
+   * ceiling and the proof of unsatisfiability), no more than `POSITION_MEMORY`
+   * entries, the one not seen for the longest time is evicted (LRU).
    */
   private readonly seenPositions = new Map<string, number>();
-  /** Последняя линия времени, которую приёмник WAL показал у экземпляра реплики. */
+  /** The last timeline that the WAL receiver showed on the replica instance. */
   private readonly lastTimeline = new Map<string, { readonly instance: string; readonly timeline: number }>();
   private readonly requirements = new WeakMap<RouteDecision<TTarget>, ReplicaRequirement>();
   private readonly cache: StateCache;
@@ -127,11 +127,11 @@ export class ReplicaRouter<TTarget> {
     const names = [this.primary, ...this.replicas].map((node) => node.name);
     for (const name of names) {
       if (typeof name !== 'string' || name.length === 0) {
-        throw new InvalidReplicaSyncOptionsError('имя узла пусто');
+        throw new InvalidReplicaSyncOptionsError('a node name is empty');
       }
     }
     if (new Set(names).size !== names.length) {
-      throw new InvalidReplicaSyncOptionsError(`имена узлов повторяются: ${names.join(', ')}`);
+      throw new InvalidReplicaSyncOptionsError(`node names repeat: ${names.join(', ')}`);
     }
     const D = REPLICA_SYNC_DEFAULTS;
     const stateTtlMs = requireInteger(
@@ -199,16 +199,16 @@ export class ReplicaRouter<TTarget> {
   }
 
   /**
-   * Токен позиции после записи — с `executor`, на котором прошёл COMMIT (или с
-   * любым соединением мастера ПОСЛЕ того, как COMMIT вернулся: позиция вставки
-   * монотонна). Аргумент обязателен: соединение зонда или пул не видят
-   * незакоммиченную транзакцию ДРУГОГО соединения, и токен, взятый ими до
-   * COMMIT, оказался бы меньше позиции коммита — реплика «догнала» бы его без
-   * этой записи. Позицию определить не смогли (узел в recovery, транзакция с
-   * записью на этом соединении не закоммичена, отказ, потолок времени) — токен
-   * «только мастер», а не исключение: клиент с ним читает с мастера.
-   * Так же после `close()`: запись уже прошла, и исключение выглядело бы её
-   * отказом и толкало бы к повтору.
+   * The position token after a write — from the `executor` on which COMMIT went through (or from
+   * any primary connection AFTER COMMIT returned: the insert position
+   * is monotonic). The argument is required: a probe connection or a pool does not see
+   * an uncommitted transaction of ANOTHER connection, and a token taken by them before
+   * COMMIT would be smaller than the commit position — a replica would "catch up" with it without
+   * this write. If the position could not be determined (the node is in recovery, a transaction with
+   * a write on this connection is not committed, a refusal, the time ceiling), the token is
+   * "primary only", not an exception: a client with it reads from the primary.
+   * The same after `close()`: the write has already gone through, and an exception would look like its
+   * refusal and push towards a retry.
    */
   async issueToken(executor: SqlQueryExecutor): Promise<string> {
     ReplicaRouter.requireExecutor('issueToken', executor);
@@ -216,27 +216,27 @@ export class ReplicaRouter<TTarget> {
   }
 
   /**
-   * COMMIT на соединении транзакции записи и токен с него же — порядок «сначала
-   * COMMIT, потом позиция» держит пакет, а не вызывающий.
+   * COMMIT on the connection of the write transaction and the token from it — the order "first
+   * COMMIT, then the position" is held by the package, not by the caller.
    *
-   * До COMMIT проверяется ИНВАРИАНТ, а не форма объекта: на этом соединении
-   * открыта транзакция. Проверка — `SAVEPOINT`: вне транзакции Postgres отвечает
-   * отказом 25P01, внутри — создаёт точку сохранения, которую COMMIT закоммитит
-   * вместе со всем. Пул или обёртка над пулом отправили бы запрос на другое
-   * соединение без транзакции — `TransactionNotOpenError`, и COMMIT не
-   * отправляется вовсе (транзакция вызывающего остаётся открытой, а не
-   * «закоммиченной» предупреждением на чужом соединении). Транзакция в ошибке
-   * (25P02) завершается ROLLBACK — `TransactionNotCommittedError`; отказ самого
-   * COMMIT — его исключение. SQLSTATE ищется и в цепочке `cause` (обёртки).
+   * Before COMMIT the INVARIANT is checked, not the shape of the object: a transaction is open
+   * on this connection. The check is `SAVEPOINT`: outside a transaction Postgres answers
+   * with the refusal 25P01, inside one it creates a savepoint that COMMIT commits
+   * together with everything. A pool or a wrapper over a pool would send the query to another
+   * connection without a transaction — `TransactionNotOpenError`, and COMMIT is not
+   * sent at all (the caller's transaction stays open rather than
+   * "committed" with a warning on someone else's connection). A transaction in error
+   * (25P02) is finished with ROLLBACK — `TransactionNotCommittedError`; a refusal of the
+   * COMMIT itself is its exception. The SQLSTATE is also looked for in the `cause` chain (wrappers).
    *
-   * Исключение значит «записи нет или неизвестно, что с ней»: транзакцию
-   * вызывающий обязан завершить (`catch → ROLLBACK`), иначе соединение уйдёт в
-   * пул с открытой транзакцией. Закрытый маршрутизатор COMMIT не отменяет:
-   * исключение до COMMIT на штатном выключении оставляло бы транзакцию открытой, а
-   * её запись закоммитил бы чужой COMMIT из пула. После `close()` — COMMIT как
-   * обычно и токен «только мастер». Транзакция, которую SAVEPOINT застал
-   * исправной, после COMMIT без исключения закоммичена — и драйвер без тега
-   * ответа (`command`) не получает «откачена» (повтор записал бы дубль).
+   * An exception means "there is no write or it is unknown what happened to it": the caller
+   * must finish the transaction (`catch → ROLLBACK`), otherwise the connection goes to the
+   * pool with an open transaction. A closed router does not cancel COMMIT:
+   * an exception before COMMIT on a regular shutdown would leave the transaction open, and
+   * its write would be committed by someone else's COMMIT from the pool. After `close()` — COMMIT as
+   * usual and a "primary only" token. A transaction that SAVEPOINT found
+   * healthy is committed after a COMMIT without an exception — and a driver without the response
+   * tag (`command`) does not get "rolled back" (a retry would write a duplicate).
    */
   async commitAndIssueToken(client: SqlCommandExecutor & NotAPool): Promise<string> {
     ReplicaRouter.requireExecutor('commitAndIssueToken', client);
@@ -254,7 +254,7 @@ export class ReplicaRouter<TTarget> {
       failedTransaction = true;
     }
     if (failedTransaction) {
-      // COMMIT Postgres выполнил бы как ROLLBACK; завершаем явно — соединение без транзакции.
+      // Postgres would execute COMMIT as ROLLBACK; we finish explicitly — the connection is left without a transaction.
       await client.query('ROLLBACK');
       throw new TransactionNotCommittedError('ROLLBACK');
     }
@@ -266,10 +266,10 @@ export class ReplicaRouter<TTarget> {
   }
 
   /**
-   * Куда читать. Токен отсутствует (`undefined`, `null`, пустая строка) —
-   * реплика с отставанием в потолке. Токен есть — только догнавшая его реплика;
-   * токен не разобрался — мастер. Не бросает на отказах узлов: отказ — это
-   * исключение реплики и, в конце концов, мастер. Длится не дольше
+   * Where to read. No token (`undefined`, `null`, an empty string) —
+   * a replica with the lag within the ceiling. With a token — only a replica that has caught up with it;
+   * a token that did not parse — the primary. Does not throw on node refusals: a refusal is an
+   * exclusion of the replica and, in the end, the primary. Lasts no longer than
    * `probeTimeoutMs + waitForCatchUpMs`.
    */
   async route(token?: string | null): Promise<RouteDecision<TTarget>> {
@@ -279,12 +279,12 @@ export class ReplicaRouter<TTarget> {
   }
 
   /**
-   * Подтвердить решение «реплика» на соединении, которым будет чтение: тот же
-   * зонд и те же условия, но на сервере чтения. Нужен узлам-балансировщикам
-   * (`balanced: true`, `decision.mustConfirm`): зонд маршрутизатора видел один
-   * сервер, а соединение чтения могло попасть на другой. Решение «мастер» —
-   * `true`. Отказ, потолок времени, «не смогли определить», закрытый
-   * маршрутизатор — `false`: читать с мастера.
+   * Confirm the "replica" decision on the connection that the read will use: the same
+   * probe and the same conditions, but on the read server. Needed for balancer nodes
+   * (`balanced: true`, `decision.mustConfirm`): the router probe saw one
+   * server, while the read connection could get to another. A "primary" decision is
+   * `true`. A refusal, the time ceiling, "could not determine", a closed
+   * router — `false`: read from the primary.
    */
   async confirm(decision: RouteDecision<TTarget>, executor: SqlQueryExecutor): Promise<boolean> {
     if (decision.role !== NODE_ROLE.replica) {
@@ -292,15 +292,15 @@ export class ReplicaRouter<TTarget> {
     }
     const requirement = this.requirements.get(decision);
     if (requirement === undefined) {
-      throw new TypeError('confirm: решение выдано не этим маршрутизатором');
+      throw new TypeError('confirm: the decision was not issued by this router');
     }
     ReplicaRouter.requireExecutor('confirm', executor);
     let reason: ExclusionReason | null;
     let failure: Error | undefined;
     try {
       if (this.closed) {
-        // Решение получено до close(): чтение не роняется, а уходит на мастер.
-        throw new Error('ReplicaRouter закрыт: подтверждения нет');
+        // The decision was obtained before close(): the read does not fail but goes to the primary.
+        throw new Error('ReplicaRouter is closed: no confirmation');
       }
       const rows = await this.queryWithin(executor);
       const state = this.withLastTimeline(decision.node, readNodeState(rows[0]), false);
@@ -325,7 +325,7 @@ export class ReplicaRouter<TTarget> {
     return confirmed;
   }
 
-  /** Счётчики; результат сериализуется `JSON.stringify` (отставание — число, не `bigint`). */
+  /** Counters; the result is serialized by `JSON.stringify` (the lag is a number, not a `bigint`). */
   stats(): RouterStats {
     return {
       reads: { replica: this.counters.replica, primary: this.counters.primary },
@@ -348,9 +348,9 @@ export class ReplicaRouter<TTarget> {
   }
 
   /**
-   * Закрыть соединения зондов; они больше не открываются. Идущие `route()`
-   * перестают ждать и зондировать и решают «мастер» по тому, что уже знают.
-   * Соединения `target` принадлежат вызывающему.
+   * Close the probe connections; they are not opened again. Ongoing `route()` calls
+   * stop waiting and probing and decide "primary" by what they already know.
+   * The `target` connections belong to the caller.
    */
   async close(): Promise<void> {
     this.closed = true;
@@ -369,38 +369,40 @@ export class ReplicaRouter<TTarget> {
       typeof (executor as { query?: unknown }).query !== 'function'
     ) {
       throw new TypeError(
-        `${method}: нужен executor — соединение мастера, на котором прошёл COMMIT (pg.Client, pg.PoolClient), или пул после возврата COMMIT`,
+        `${method}: an executor is required — the primary connection on which COMMIT went through (pg.Client, pg.PoolClient), or a pool after COMMIT returned`,
       );
     }
   }
 
   /**
-   * Часы обязаны давать конечное число уже при создании: часы кэша, вернувшие
-   * не-число, сделали бы кэш вечным (или отключили бы его), часы выдачи — токены
-   * без срока. Ошибка настройки видна на старте, а не молчанием потолков.
+   * The clocks must give a finite number already at creation: a cache clock that returned
+   * a non-number would make the cache eternal (or turn it off), an issue clock would give tokens
+   * without an expiry. A configuration error is visible at startup, not as silence of the ceilings.
    */
   private static requireClock(name: string, clock: Clock): void {
     if (typeof clock !== 'function') {
-      throw new InvalidReplicaSyncOptionsError(`${name}: ожидается функция, получено ${typeof clock}`);
+      throw new InvalidReplicaSyncOptionsError(`${name}: a function is expected, got ${typeof clock}`);
     }
     const value = clock();
     if (typeof value !== 'number' || !Number.isFinite(value)) {
-      throw new InvalidReplicaSyncOptionsError(`${name}: часы вернули не конечное число (${String(value)})`);
+      throw new InvalidReplicaSyncOptionsError(
+        `${name}: the clock returned a non-finite number (${String(value)})`,
+      );
     }
   }
 
   /**
-   * Номер зонда в момент, когда процесс впервые увидел ПОЗИЦИЮ токена. Зонд с
-   * большим номером начат после этого — значит, после выдачи токена с этой
-   * позицией: позиция вставки мастера к его началу не меньше позиции токена
-   * (если мастер не сменился), а «реплика отстаёт» в нём — не по снимку до
-   * записи. Ключ — позиция, а не строка токена: токены одной позиции (разные
-   * моменты выдачи) делят одну запись, и это верно — к выдаче любого из них
-   * позиция вставки уже дошла до этой. Память ограничена (`POSITION_MEMORY`):
-   * ключи приходят от клиентов. Вытесняется давно не встречавшаяся позиция (LRU),
-   * а не первая вставленная: горячая позиция не уходит из-за потока новых.
-   * Вытесненная при новой встрече считается новой — один лишний зонд и
-   * консервативный ответ, а не ошибка.
+   * The probe number at the moment the process first saw the token POSITION. A probe with
+   * a greater number is started after that — that is, after the token with this
+   * position was issued: the primary insert position by its start is not smaller than the token position
+   * (if the primary did not change), and "the replica lags" in it is not by a snapshot before the
+   * write. The key is the position, not the token string: tokens of one position (different
+   * issue moments) share one entry, and that is correct — by the issue of any of them
+   * the insert position had already reached this one. The memory is bounded (`POSITION_MEMORY`):
+   * the keys come from clients. The position not seen for the longest time is evicted (LRU),
+   * not the first inserted one: a hot position does not go away because of a stream of new ones.
+   * An evicted one is considered new at the next encounter — one extra probe and
+   * a conservative answer, not an error.
    */
   private firstSeen(position: WalPosition): number {
     const key = `${position.systemId}/${position.timeline}/${position.lsn.toString(16)}`;
@@ -421,20 +423,20 @@ export class ReplicaRouter<TTarget> {
   }
 
   /**
-   * Момент выдачи по `wallClock`. Часы, начавшие отдавать не то (не число,
-   * отрицательное), не роняют выдачу токена ПОСЛЕ записи: момент — 0, то есть
-   * «давно», а истечение всё равно требует доказанной невыполнимости.
+   * The issue moment by `wallClock`. A clock that started returning something wrong (not a number,
+   * a negative one) does not fail the issue of a token AFTER a write: the moment is 0, that is
+   * "long ago", and expiry still requires a proven unsatisfiability.
    */
   private issuedAt(): number {
     const value = Math.floor(this.wallClock());
     return Number.isSafeInteger(value) && value >= 0 ? value : 0;
   }
 
-  /** Токен после COMMIT: позиция с соединения записи, а при отказе или после `close()` — «только мастер». */
+  /** The token after COMMIT: the position from the write connection, and on a refusal or after `close()` — "primary only". */
   private async tokenAfterCommit(executor: SqlQueryExecutor): Promise<string> {
     try {
       if (this.closed) {
-        throw new Error('ReplicaRouter закрыт: токен «только мастер»');
+        throw new Error('ReplicaRouter is closed: a "primary only" token');
       }
       const rows = await this.queryWithin(executor);
       return this.codec.encode(this.positionAfterCommit(rows[0]), this.issuedAt());
@@ -454,15 +456,15 @@ export class ReplicaRouter<TTarget> {
     const decoded =
       typeof token === 'string'
         ? this.codec.decode(token)
-        : { kind: 'invalid' as const, detail: 'не строка' };
+        : { kind: 'invalid' as const, detail: 'not a string' };
     if (decoded.kind === 'invalid') {
       return this.toPrimary(ROUTE_REASON.tokenInvalid, [], 0);
     }
     if (decoded.kind === 'unresolved') {
       return this.toPrimary(ROUTE_REASON.tokenUnresolved, [], 0);
     }
-    // Возраст по часам выдавшего и читающего: их расхождение сдвигает срок, но
-    // само по себе ничего не решает — истекает только ДОКАЗАННО невыполнимый токен.
+    // The age by the clocks of the issuer and the reader: their divergence shifts the expiry, but
+    // decides nothing by itself — only a PROVEN unsatisfiable token expires.
     const expired = this.issuedAt() - decoded.issuedAt > this.tokenTtlMs;
     const routed = await this.routeWithPosition(decoded.position, deadline, expired);
     if (expired && routed.unsatisfiable) {
@@ -471,17 +473,17 @@ export class ReplicaRouter<TTarget> {
     return routed.decision;
   }
 
-  /** Токен старше `tokenTtlMs`, который после failover ни одна реплика выполнить не может: чтение как без токена. */
+  /** A token older than `tokenTtlMs` that after a failover no replica can satisfy: the read goes as without a token. */
   private routeExpired(deadline: number): Promise<RouteDecision<TTarget>> {
     this.counters.expiredTokens += 1;
     return this.routeWithoutToken(deadline, true);
   }
 
   /**
-   * Решение по позиции токена и признак «невыполнимость доказана» (для
-   * истечения). `expired` — токен старше срока: тогда причина ухода на мастер
-   * устанавливается по зонду мастера, начатому после первой встречи с позицией,
-   * даже если в кэше есть более раннее состояние.
+   * The decision by the token position and the flag "unsatisfiability is proven" (for
+   * expiry). `expired` means the token is older than the expiry: then the reason for going to the primary
+   * is established by a primary probe started after the first encounter with the position,
+   * even if the cache has an earlier state.
    */
   private async routeWithPosition(
     position: WalPosition,
@@ -490,9 +492,9 @@ export class ReplicaRouter<TTarget> {
   ): Promise<{ readonly decision: RouteDecision<TTarget>; readonly unsatisfiable: boolean }> {
     const requirement: ReplicaRequirement = { kind: 'position', position };
     const seenSince = this.firstSeen(position);
-    // Сначала — только кэш: догнавшая по кэшу реплика не требует зонда. Кэш живёт
-    // не дольше `stateTtlMs` и теряет узел, соединение зонда которого оборвалось
-    // (перезапуск реплики откатывает позицию воспроизведения).
+    // First only the cache: a replica that caught up by the cache needs no probe. The cache lives
+    // no longer than `stateTtlMs` and loses a node whose probe connection broke
+    // (a replica restart rolls back the replay position).
     const cached = this.evaluateAll(requirement, (node) => this.cache.get(node.name)?.outcome);
     const fromCache = this.pick(cached);
     if (fromCache !== null) {
@@ -501,9 +503,9 @@ export class ReplicaRouter<TTarget> {
         unsatisfiable: false,
       };
     }
-    // Нет в кэше или отстаёт — свежий зонд; прочие исключения кэша живут до своего потолка.
-    // Первые зонды ограничены своим потолком (`probeTimeoutMs`): гонка с потолком
-    // чтения оборвала бы их ровно на нём же, раньше их собственного итога.
+    // Not in the cache or lagging — a fresh probe; other cache exclusions live until their ceiling.
+    // The first probes are bounded by their own ceiling (`probeTimeoutMs`): a race with the
+    // read ceiling would cut them exactly at it, earlier than their own outcome.
     let evaluated = await this.evaluateFresh(
       requirement,
       Number.POSITIVE_INFINITY,
@@ -516,7 +518,7 @@ export class ReplicaRouter<TTarget> {
     if (chosen === null && this.waitForCatchUpMs > 0 && this.anyBehind(evaluated)) {
       const waitUntil = Math.min(performance.now() + this.waitForCatchUpMs, deadline);
       while (chosen === null && this.anyBehind(evaluated)) {
-        // Пауза прерывается close(): ожидание не тянется до своего потолка после закрытия.
+        // The pause is interrupted by close(): the wait does not drag on to its ceiling after closing.
         const pause = sleep(this.catchUpPollMs, undefined, { signal: this.closing.signal }).catch(
           () => undefined,
         );
@@ -551,8 +553,8 @@ export class ReplicaRouter<TTarget> {
   }
 
   /**
-   * Без токена: состояние мастера (зонд ограничен своим потолком, а после
-   * просроченного токена — остатком потолка чтения), затем реплики — к потолку чтения.
+   * Without a token: the primary state (the probe is bounded by its own ceiling, and after
+   * an expired token by the rest of the read ceiling), then the replicas — up to the read ceiling.
    */
   private async routeWithoutToken(
     deadline: number,
@@ -589,17 +591,17 @@ export class ReplicaRouter<TTarget> {
   }
 
   /**
-   * Почему мастер: по исключениям и (если удаётся) по состоянию мастера.
-   * «Токен впереди мастера» называется только по состоянию из зонда, начатого
-   * ПОСЛЕ первой встречи процесса с позицией токена: токен выдан до этого, и
-   * мастер, снятый раньше, законно позади него. Свежего состояния нет (потолок
-   * чтения, отказ) — `no-replica-eligible`, а не ложная тревога.
+   * Why the primary: by the exclusions and (if possible) by the primary state.
+   * "The token is ahead of the primary" is named only by a state from a probe started
+   * AFTER the process first met the token position: the token was issued before that, and
+   * a primary snapshot taken earlier is legitimately behind it. No fresh state (the read
+   * ceiling, a refusal) — `no-replica-eligible`, not a false alarm.
    *
-   * `proven` — причина установлена таким состоянием (или каждая реплика —
-   * другой кластер): только тогда просроченный токен истекает. Кэш мастера,
-   * снятый до первой встречи с позицией, ничего не доказывает, сколько бы ему ни
-   * было и как бы ни расходились часы процессов. `requireFresh` (просроченный
-   * токен) — такое состояние добывается зондом, даже если кэш говорит «позади».
+   * `proven` means the reason is established by such a state (or each replica is
+   * another cluster): only then does an expired token expire. A primary cache
+   * taken before the first encounter with the position proves nothing, however old it
+   * is and however the process clocks diverge. `requireFresh` (an expired
+   * token) — such a state is obtained by a probe even if the cache says "behind".
    */
   private async fallbackReason(
     position: WalPosition,
@@ -639,7 +641,7 @@ export class ReplicaRouter<TTarget> {
     return { reason: ROUTE_REASON.noReplicaEligible, proven: false };
   }
 
-  /** Байты отставания числом: JSON-сериализуемо; больше 2⁵³ (8 ПиБ WAL) — потолок, а не потеря точности молча. */
+  /** The lag in bytes as a number: JSON-serializable; above 2⁵³ (8 PiB of WAL) it is a ceiling, not a silent loss of precision. */
   private static toSafeNumber(value: bigint): number {
     return value > BigInt(Number.MAX_SAFE_INTEGER) ? Number.MAX_SAFE_INTEGER : Number(value);
   }
@@ -666,12 +668,12 @@ export class ReplicaRouter<TTarget> {
   }
 
   /**
-   * Состояние каждой реплики, параллельно: из кэша, или свежим зондом, если в
-   * кэше нет или `needsProbe` (с потолком частоты). Отказ, ещё живущий в кэше,
-   * не опрашивается заново до своего потолка. Зонд, не успевший к `deadline`,
-   * — прежняя оценка узла из `previous` (опрос во время ожидания), а без неё —
-   * `unavailable` для этого чтения; сам зонд доживает до своего потолка и
-   * попадает в кэш.
+   * The state of each replica, in parallel: from the cache, or by a fresh probe if it is
+   * not in the cache or `needsProbe` (with the frequency ceiling). A refusal still living in the cache
+   * is not polled again until its ceiling. A probe that did not make it by the `deadline`
+   * gives the previous estimate of the node from `previous` (a poll during the wait), and without it
+   * `unavailable` for this read; the probe itself lives until its ceiling and
+   * gets into the cache.
    */
   private async evaluateFresh(
     requirement: ReplicaRequirement,
@@ -723,16 +725,16 @@ export class ReplicaRouter<TTarget> {
   }
 
   /**
-   * Состояние узла: из кэша или зонд. Одновременные вызовы по одному узлу ждут
-   * ОДИН зонд. `maxAgeMs` — кэш годится, только если его зонд начат не раньше
-   * стольких мс назад (потолок частоты: моложе — повторного зонда нет), а с
-   * `startedAfterSeq` — ещё и только если зонд начат ПОСЛЕ того, как этот
-   * процесс впервые увидел токен: зонд, снятый раньше, о записи токена ничего не
-   * говорит, и чтение сразу после своей записи получает свежий зонд, а не
-   * «отстаёт» по чужому. То же — для идущего зонда: начатый раньше не годится,
-   * его дожидаются и зондируют снова. Часы не участвуют: расхождение часов
-   * процессов не снимает потолок и не отдаёт чужой зонд.
-   * Отказ из кэша годится всегда — до своего потолка.
+   * The state of a node: from the cache or a probe. Concurrent calls for one node wait for
+   * ONE probe. `maxAgeMs`: the cache is usable only if its probe was started not earlier than
+   * that many ms ago (the frequency ceiling: a younger one gets no repeated probe), and with
+   * `startedAfterSeq` also only if the probe was started AFTER this
+   * process first saw the token: a probe taken earlier says nothing about the token's write,
+   * and a read right after its own write gets a fresh probe rather than
+   * "lags" by someone else's. The same for an ongoing probe: one started earlier is not usable,
+   * it is waited for and the node is probed again. The clocks do not take part: a divergence of the
+   * process clocks does not remove the ceiling and does not hand out someone else's probe.
+   * A refusal from the cache is always usable — until its ceiling.
    */
   private state(
     node: ReplicaNode<TTarget>,
@@ -754,9 +756,9 @@ export class ReplicaRouter<TTarget> {
       if (freshness.startedAfterSeq === undefined || runningSeq > freshness.startedAfterSeq) {
         return running;
       }
-      // Идущий зонд начат до первой встречи с позицией: о её записи он ничего не
-      // говорит. Дождаться его (один зонд узла за раз) и решить заново: следующий
-      // начнётся после — или к нему присоединится.
+      // The ongoing probe was started before the first encounter with the position: it says nothing
+      // about its write. Wait for it (one probe of a node at a time) and decide again: the next one
+      // starts after it — or this call joins it.
       return running.then(() => this.state(node, freshness));
     }
     this.seq += 1;
@@ -795,13 +797,13 @@ export class ReplicaRouter<TTarget> {
   }
 
   /**
-   * Линия времени реплики, у которой не работает приёмник WAL (мастер лежит или
-   * недоступен): та, что приёмник показывал у ЭТОГО ЖЕ экземпляра сервера
-   * (перезапуск — другой экземпляр, и прежнее знание не переносится). Сменить
-   * линию времени реплика может, только последовав за новым мастером, — то есть
-   * после failover, где запись, потерянная при нём, не видна и на новом мастере.
-   * Подстановка не зависит от права на `pg_stat_wal_receiver`: без него линия
-   * времени не видна никогда, и подставлять нечего — остаётся «нет прав».
+   * The timeline of a replica whose WAL receiver does not work (the primary is down or
+   * unreachable): the one the receiver showed on THE SAME server instance
+   * (a restart is another instance, and the previous knowledge does not carry over). A replica can
+   * change its timeline only by following a new primary — that is,
+   * after a failover, where a write lost in it is not visible on the new primary either.
+   * The substitution does not depend on the privilege on `pg_stat_wal_receiver`: without it the
+   * timeline is never visible, and there is nothing to substitute — "no privileges" stays.
    */
   private withLastTimeline(node: string, state: NodeState, remember: boolean): NodeState {
     if (!state.inRecovery || state.instance === null) {
@@ -819,17 +821,19 @@ export class ReplicaRouter<TTarget> {
       : state;
   }
 
-  /** Позиция после COMMIT на соединении записи: всё «не смогли определить» — исключение. */
+  /** The position after COMMIT on the write connection: every "could not determine" is an exception. */
   private positionAfterCommit(row: unknown): WalPosition {
     const state = readNodeState(row);
     if (state.inRecovery) {
-      throw new Error(`узел ${this.primary.name} в recovery: это не мастер`);
+      throw new Error(`the node ${this.primary.name} is in recovery: it is not the primary`);
     }
     if (state.writePending) {
-      throw new Error('транзакция с записью ещё не закоммичена: позиция её коммита неизвестна');
+      throw new Error(
+        'a transaction with a write is not committed yet: the position of its commit is unknown',
+      );
     }
     if (state.tokenLsn === null || state.timeline === null || state.systemId === null) {
-      throw new Error('позиция, линия времени или идентификатор кластера не определились');
+      throw new Error('the position, the timeline or the cluster identifier was not determined');
     }
     return { systemId: state.systemId, timeline: state.timeline, lsn: state.tokenLsn };
   }
@@ -838,7 +842,7 @@ export class ReplicaRouter<TTarget> {
     let timer: NodeJS.Timeout | undefined;
     const deadline = new Promise<never>((_, reject) => {
       timer = setTimeout(
-        () => reject(new Error(`состояние узла не определилось за ${this.probeTimeoutMs} мс`)),
+        () => reject(new Error(`the node state was not determined within ${this.probeTimeoutMs} ms`)),
         this.probeTimeoutMs,
       );
     });
@@ -850,9 +854,9 @@ export class ReplicaRouter<TTarget> {
   }
 
   /**
-   * `work` или `null`, если не успело к `deadline` (монотонные часы) или
-   * маршрутизатор закрыт. Уже готовое значение успевает и при исчерпанном потолке;
-   * бесконечный `deadline` — без таймера (`setTimeout(Infinity)` сработал бы через 1 мс).
+   * `work` or `null` if it did not make it by the `deadline` (the monotonic clock) or
+   * the router is closed. An already ready value makes it even with an exhausted ceiling;
+   * an infinite `deadline` means no timer (`setTimeout(Infinity)` would fire after 1 ms).
    */
   private async within<T>(work: Promise<T>, deadline: number): Promise<{ readonly value: T } | null> {
     if (this.closing.signal.aborted) {
@@ -881,7 +885,7 @@ export class ReplicaRouter<TTarget> {
   private connectionOf(name: string): ProbeConnection {
     const connection = this.connections.get(name);
     if (connection === undefined) {
-      throw new Error(`нет соединения зонда для узла ${name}`);
+      throw new Error(`no probe connection for the node ${name}`);
     }
     return connection;
   }
@@ -890,7 +894,7 @@ export class ReplicaRouter<TTarget> {
     return evaluated.some((entry) => entry.reason === EXCLUSION_REASON.behind);
   }
 
-  /** Подходящие — по кругу: нагрузка делится между догнавшими репликами. */
+  /** The eligible ones in turn: the load is shared between the replicas that caught up. */
   private pick(evaluated: readonly Evaluated<TTarget>[]): ReplicaNode<TTarget> | null {
     const eligible = evaluated.filter((entry) => entry.reason === null);
     if (eligible.length === 0) {
@@ -943,7 +947,7 @@ export class ReplicaRouter<TTarget> {
     };
   }
 
-  /** Единственная точка учёта решения: счётчики и хук — ровно по одному разу на `route()`. */
+  /** The single point of accounting a decision: counters and the hook — exactly once per `route()`. */
   private decide(decision: RouteDecision<TTarget>): RouteDecision<TTarget> {
     if (decision.role === NODE_ROLE.replica) {
       this.counters.replica += 1;
@@ -960,7 +964,7 @@ export class ReplicaRouter<TTarget> {
 
   private assertOpen(): void {
     if (this.closed) {
-      throw new Error('ReplicaRouter закрыт');
+      throw new Error('ReplicaRouter is closed');
     }
   }
 }

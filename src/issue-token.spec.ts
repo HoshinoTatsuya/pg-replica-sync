@@ -12,8 +12,8 @@ import type { SqlCommandExecutor } from './types/sql-command-executor.type';
 import type { SqlQueryExecutor } from './types/sql-query-executor.type';
 
 /**
- * Выдача токена без базы: соединение задаёт вызывающий (подделка), адреса
- * узлов не используются — маршрутизатор не открывает ни одного соединения.
+ * Token issue without a database: the caller sets the connection (a fake), the node
+ * addresses are not used — the router does not open a single connection.
  */
 jest.setTimeout(10_000);
 
@@ -33,7 +33,7 @@ const makeRouter = (options: { probeTimeoutMs?: number } = {}): ReplicaRouter<st
   return router;
 };
 
-/** Строка зонда мастера после COMMIT. */
+/** A primary probe row after COMMIT. */
 const primaryRow = (patch: Record<string, unknown> = {}): Record<string, unknown> => ({
   in_recovery: false,
   system_id: '7708384681250484264',
@@ -59,8 +59,8 @@ afterEach(async () => {
   await Promise.all(routers.splice(0).map((router) => router.close()));
 });
 
-describe('токен после записи', () => {
-  it('без executor — отказ: соединение зонда не видит транзакцию другого соединения', async () => {
+describe('the token after a write', () => {
+  it('without an executor — a refusal: the probe connection does not see the transaction of another connection', async () => {
     const router = makeRouter();
     const call = router.issueToken as unknown as (executor?: unknown) => Promise<string>;
     await expect(call.call(router)).rejects.toThrow(TypeError);
@@ -68,7 +68,7 @@ describe('токен после записи', () => {
     await expect(call.call(router, {})).rejects.toThrow(TypeError);
   });
 
-  it('позиция, линия времени, кластер и момент выдачи — из строки соединения записи', async () => {
+  it('the position, the timeline, the cluster and the issue moment come from the row of the write connection', async () => {
     const token = await makeRouter().issueToken(executorOf(primaryRow()));
     expect(decode(token)).toEqual({
       kind: 'position',
@@ -77,14 +77,14 @@ describe('токен после записи', () => {
     });
   });
 
-  it('позиция вставки сразу за заголовком страницы — токен на границе страницы', async () => {
+  it('an insert position right after a page header — the token at the page boundary', async () => {
     const token = await makeRouter().issueToken(executorOf(primaryRow({ insert_lsn: '0/5002018' })));
     expect(decode(token)).toMatchObject({ kind: 'position', position: { lsn: parseLsn('0/5002000') } });
     const segment = await makeRouter().issueToken(executorOf(primaryRow({ insert_lsn: '0/6000028' })));
     expect(decode(segment)).toMatchObject({ kind: 'position', position: { lsn: parseLsn('0/6000000') } });
   });
 
-  it('незакоммиченная запись на этом соединении, узел в recovery — токен «только мастер» и хук', async () => {
+  it('an uncommitted write on this connection, the node in recovery — a "primary only" token and the hook', async () => {
     const unresolved: string[] = [];
     const router = new ReplicaRouter<string>({
       primary: { name: 'primary', connection: UNUSED, target: 'primary' },
@@ -103,12 +103,12 @@ describe('токен после записи', () => {
       issuedAt: AT,
     });
     expect(unresolved).toEqual([
-      'транзакция с записью ещё не закоммичена: позиция её коммита неизвестна',
-      'узел primary в recovery: это не мастер',
+      'a transaction with a write is not committed yet: the position of its commit is unknown',
+      'the node primary is in recovery: it is not the primary',
     ]);
   });
 
-  it('соединение записи не отвечает — токен «только мастер» по потолку зонда, а не зависание', async () => {
+  it('the write connection does not answer — a "primary only" token at the probe ceiling, not a hang', async () => {
     const router = makeRouter({ probeTimeoutMs: 100 });
     const silent: SqlQueryExecutor = { query: () => new Promise(() => undefined) };
     const token = await router.issueToken(silent);
@@ -116,8 +116,8 @@ describe('токен после записи', () => {
   });
 });
 
-describe('COMMIT и токен одним вызовом', () => {
-  /** Подделка соединения: SAVEPOINT и COMMIT отвечают как Postgres в заданном состоянии транзакции. */
+describe('COMMIT and the token in one call', () => {
+  /** A fake connection: SAVEPOINT and COMMIT answer as Postgres in the given transaction state. */
   const fakeClient = (calls: string[], state: 'open' | 'none' | 'failed'): SqlCommandExecutor => ({
     query: async (text: string) => {
       calls.push(text);
@@ -139,7 +139,7 @@ describe('COMMIT и токен одним вызовом', () => {
     },
   });
 
-  it('на соединении открыта транзакция: SAVEPOINT, COMMIT, потом позиция — на нём же и в этом порядке', async () => {
+  it('a transaction is open on the connection: SAVEPOINT, COMMIT, then the position — on it and in this order', async () => {
     const calls: string[] = [];
     const token = await makeRouter().commitAndIssueToken(fakeClient(calls, 'open'));
     expect(calls.slice(0, 2)).toEqual(['SAVEPOINT pg_replica_sync_commit', 'COMMIT']);
@@ -147,7 +147,7 @@ describe('COMMIT и токен одним вызовом', () => {
     expect(decode(token)).toMatchObject({ kind: 'position', position: { lsn: parseLsn('0/5002100') } });
   });
 
-  it('транзакции на соединении нет (пул, обёртка над пулом, запись без BEGIN) — отказ, COMMIT не отправлен', async () => {
+  it('there is no transaction on the connection (a pool, a wrapper over a pool, a write without BEGIN) — a refusal, COMMIT is not sent', async () => {
     const calls: string[] = [];
     await expect(makeRouter().commitAndIssueToken(fakeClient(calls, 'none'))).rejects.toThrow(
       TransactionNotOpenError,
@@ -155,7 +155,7 @@ describe('COMMIT и токен одним вызовом', () => {
     expect(calls).toEqual(['SAVEPOINT pg_replica_sync_commit']);
   });
 
-  it('транзакция в ошибке: завершается ROLLBACK — отказ, токена нет, COMMIT не отправлен', async () => {
+  it('a transaction in error: it is finished with ROLLBACK — a refusal, there is no token, COMMIT is not sent', async () => {
     const calls: string[] = [];
     await expect(makeRouter().commitAndIssueToken(fakeClient(calls, 'failed'))).rejects.toThrow(
       TransactionNotCommittedError,
@@ -163,7 +163,7 @@ describe('COMMIT и токен одним вызовом', () => {
     expect(calls).toEqual(['SAVEPOINT pg_replica_sync_commit', 'ROLLBACK']);
   });
 
-  /** Обёртка слоя доступа: свой текст, отказ драйвера — в `cause` (код самой обёртки — не SQLSTATE). */
+  /** A wrapper of the access layer: its own text, the driver refusal in `cause` (the wrapper's own code is not a SQLSTATE). */
   const wrapped = (client: SqlCommandExecutor, depth: number): SqlCommandExecutor => ({
     query: async (text: string) => {
       try {
@@ -171,7 +171,7 @@ describe('COMMIT и токен одним вызовом', () => {
       } catch (error) {
         let outer: unknown = error;
         for (let i = 0; i < depth; i += 1) {
-          outer = Object.assign(new Error(`обёртка ${i}`, { cause: outer }), { code: 'ERR_WRAPPED' });
+          outer = Object.assign(new Error(`wrapper ${i}`, { cause: outer }), { code: 'ERR_WRAPPED' });
         }
         throw outer;
       }
@@ -179,7 +179,7 @@ describe('COMMIT и токен одним вызовом', () => {
   });
 
   it.each([1, 3])(
-    'SQLSTATE в цепочке cause (обёрток: %i): нет транзакции — TransactionNotOpenError, транзакция в ошибке — ROLLBACK',
+    'SQLSTATE in the cause chain (wrappers: %i): no transaction — TransactionNotOpenError, a transaction in error — ROLLBACK',
     async (depth) => {
       const none: string[] = [];
       await expect(
@@ -194,12 +194,12 @@ describe('COMMIT и токен одним вызовом', () => {
     },
   );
 
-  it('цепочка cause с циклом и бросающим геттером — «кода нет»: исключение наружу, без зависания', async () => {
-    const looped = new Error('цикл') as Error & { cause?: unknown };
+  it('a cause chain with a cycle and a throwing getter — "there is no code": the exception goes out, without a hang', async () => {
+    const looped = new Error('cycle') as Error & { cause?: unknown };
     looped.cause = looped;
-    const getter = Object.defineProperty(new Error('геттер'), 'code', {
+    const getter = Object.defineProperty(new Error('getter'), 'code', {
       get(): never {
-        throw new Error('геттер кода упал');
+        throw new Error('the code getter failed');
       },
     });
     for (const failure of [looped, getter]) {
@@ -215,7 +215,7 @@ describe('COMMIT и токен одним вызовом', () => {
     }
   });
 
-  it('драйвер без тега ответа (command): исправная транзакция после COMMIT — токен, а не «откачена» (повтор записал бы дубль)', async () => {
+  it('a driver without the response tag (command): a healthy transaction after COMMIT gets a token, not "rolled back" (a retry would write a duplicate)', async () => {
     const calls: string[] = [];
     const client: SqlCommandExecutor = {
       query: async (text: string) => {
@@ -228,7 +228,7 @@ describe('COMMIT и токен одним вызовом', () => {
     expect(decode(token)).toMatchObject({ kind: 'position', position: { lsn: parseLsn('0/5002100') } });
   });
 
-  it('COMMIT ответил тегом ROLLBACK — отказ, токена нет (двойник: тег COMMIT — токен)', async () => {
+  it('COMMIT answered with the ROLLBACK tag — a refusal, there is no token (the twin: the COMMIT tag — a token)', async () => {
     const reply = (tag: string): SqlCommandExecutor => ({
       query: async (text: string) =>
         text === 'COMMIT' ? { rows: [], command: tag } : { rows: [primaryRow()], command: 'SELECT' },
@@ -239,7 +239,7 @@ describe('COMMIT и токен одним вызовом', () => {
     expect(decode(await makeRouter().commitAndIssueToken(reply('COMMIT'))).kind).toBe('position');
   });
 
-  it('иной отказ SAVEPOINT — его исключение наружу, COMMIT не отправлен', async () => {
+  it('another SAVEPOINT refusal — its exception goes out, COMMIT is not sent', async () => {
     const calls: string[] = [];
     const failure = Object.assign(new Error('connection lost'), { code: '08006' });
     const client: SqlCommandExecutor = {
@@ -252,7 +252,7 @@ describe('COMMIT и токен одним вызовом', () => {
     expect(calls).toEqual(['SAVEPOINT pg_replica_sync_commit']);
   });
 
-  it('отказ COMMIT — его исключение наружу, токена нет', async () => {
+  it('a COMMIT refusal — its exception goes out, there is no token', async () => {
     const failure = new Error('could not serialize access');
     const client: SqlCommandExecutor = {
       query: async (text: string) => {
@@ -266,8 +266,8 @@ describe('COMMIT и токен одним вызовом', () => {
   });
 });
 
-describe('закрытый маршрутизатор: запись не роняется', () => {
-  it('commitAndIssueToken после close(): COMMIT отправлен (транзакция не остаётся открытой), токен «только мастер», хук', async () => {
+describe('a closed router: a write is not failed', () => {
+  it('commitAndIssueToken after close(): COMMIT is sent (the transaction does not stay open), a "primary only" token, the hook', async () => {
     const unresolved: string[] = [];
     const router = new ReplicaRouter<string>({
       primary: { name: 'primary', connection: UNUSED, target: 'primary' },
@@ -287,10 +287,10 @@ describe('закрытый маршрутизатор: запись не рон�
     const token = await router.commitAndIssueToken(client);
     expect(calls).toEqual(['SAVEPOINT pg_replica_sync_commit', 'COMMIT']);
     expect(decode(token)).toEqual({ kind: 'unresolved', issuedAt: AT });
-    expect(unresolved).toEqual(['ReplicaRouter закрыт: токен «только мастер»']);
+    expect(unresolved).toEqual(['ReplicaRouter is closed: a "primary only" token']);
   });
 
-  it('issueToken после close(): токен «только мастер» без запроса; route() — отказ (новое чтение не начато)', async () => {
+  it('issueToken after close(): a "primary only" token without a query; route() is a refusal (a new read is not started)', async () => {
     const router = makeRouter();
     await router.close();
     const calls: string[] = [];
@@ -299,12 +299,12 @@ describe('закрытый маршрутизатор: запись не рон�
       issuedAt: AT,
     });
     expect(calls).toEqual([]);
-    await expect(router.route()).rejects.toThrow('ReplicaRouter закрыт');
+    await expect(router.route()).rejects.toThrow('ReplicaRouter is closed');
   });
 });
 
-describe('наблюдатель и счётчики', () => {
-  it('бросающий геттер хука не роняет route(), issueToken и счёт решений', async () => {
+describe('the observer and the counters', () => {
+  it('a throwing getter of a hook does not fail route(), issueToken and the decision count', async () => {
     const observer = Object.defineProperties(
       {},
       Object.fromEntries(
@@ -312,7 +312,7 @@ describe('наблюдатель и счётчики', () => {
           key,
           {
             get(): never {
-              throw new Error(`геттер ${key} упал`);
+              throw new Error(`the getter ${key} failed`);
             },
           },
         ]),
@@ -326,14 +326,17 @@ describe('наблюдатель и счётчики', () => {
       observer,
     });
     routers.push(router);
-    expect(await router.route('мусор')).toMatchObject({ role: 'primary', reason: ROUTE_REASON.tokenInvalid });
+    expect(await router.route('garbage')).toMatchObject({
+      role: 'primary',
+      reason: ROUTE_REASON.tokenInvalid,
+    });
     expect(decode(await router.issueToken(executorOf(primaryRow({ write_pending: true }))))).toMatchObject({
       kind: 'unresolved',
     });
     expect(router.stats().reads.primary).toBe(1);
   });
 
-  it('отставание каждой реплики известно с создания как null (мастера в списке нет); stats() сериализуется', () => {
+  it('the lag of each replica is known from creation as null (the primary is not in the list); stats() is serialized', () => {
     const router = new ReplicaRouter<string>({
       primary: { name: 'primary', connection: UNUSED, target: 'primary' },
       replicas: [
@@ -349,15 +352,15 @@ describe('наблюдатель и счётчики', () => {
   });
 });
 
-describe('настройки', () => {
+describe('settings', () => {
   it.each([
     ['clock — NaN', { clock: () => Number.NaN }],
     ['clock — undefined', { clock: () => undefined as unknown as number }],
-    ['clock — не функция', { clock: 5 as unknown as () => number }],
+    ['clock is not a function', { clock: 5 as unknown as () => number }],
     ['wallClock — Infinity', { wallClock: () => Number.POSITIVE_INFINITY }],
     ['connectTimeoutMs — 0', { connectTimeoutMs: 0 }],
     ['connectTimeoutMs — 2³¹', { connectTimeoutMs: 2 ** 31 }],
-  ])('%s — отказ при создании', (_label, patch) => {
+  ])('%s is a refusal at creation', (_label, patch) => {
     expect(
       () =>
         new ReplicaRouter<string>({
@@ -369,7 +372,7 @@ describe('настройки', () => {
     ).toThrow(InvalidReplicaSyncOptionsError);
   });
 
-  it('wallClock, испортившийся после создания (не число, отрицательный), не роняет выдачу токена после записи: момент 0', async () => {
+  it('a wallClock that broke after creation (not a number, negative) does not fail the token issue after a write: the moment is 0', async () => {
     const readings = [AT, Number.NaN, -5];
     const router = new ReplicaRouter<string>({
       primary: { name: 'primary', connection: UNUSED, target: 'primary' },
@@ -386,7 +389,7 @@ describe('настройки', () => {
     }
   });
 
-  it('необязательные поля, переданные как undefined, — умолчания (exactOptionalPropertyTypes)', () => {
+  it('optional fields passed as undefined are the defaults (exactOptionalPropertyTypes)', () => {
     const router = new ReplicaRouter<string>({
       primary: { name: 'primary', connection: UNUSED, target: 'primary', balanced: undefined },
       replicas: [],
@@ -402,7 +405,7 @@ describe('настройки', () => {
     expect(router.stats().expiredTokens).toBe(0);
   });
 
-  it('stateTtlMs выше потолка, отрицательные интервалы и срок токена — отказ при создании', () => {
+  it('stateTtlMs above the ceiling, negative intervals and the token expiry are a refusal at creation', () => {
     const make = (patch: Record<string, number>) => () =>
       new ReplicaRouter<string>({
         primary: { name: 'primary', connection: UNUSED, target: 'primary' },
@@ -415,14 +418,14 @@ describe('настройки', () => {
     expect(make({ minProbeIntervalMs: -1 })).toThrow(InvalidReplicaSyncOptionsError);
     expect(make({ tokenTtlMs: 0 })).toThrow(InvalidReplicaSyncOptionsError);
     expect(make({ tokenTtlMs: 1.5 })).toThrow(InvalidReplicaSyncOptionsError);
-    // Значения таймеров не больше 2³¹−1: больше — Node сработал бы через 1 мс.
+    // Timer values are not greater than 2³¹−1: with a greater one Node would fire after 1 ms.
     expect(make({ probeTimeoutMs: 2 ** 31 })).toThrow(InvalidReplicaSyncOptionsError);
     expect(make({ catchUpPollMs: 2 ** 31 })).toThrow(InvalidReplicaSyncOptionsError);
     expect(make({ waitForCatchUpMs: 2 ** 31 - 1_000 })).toThrow(InvalidReplicaSyncOptionsError);
     expect(make({ probeTimeoutMs: 2 ** 31 - 1, waitForCatchUpMs: 1 })).toThrow(
       InvalidReplicaSyncOptionsError,
     );
-    // Контроль: на границах — принимается (и ничего не открывает).
+    // Control: at the bounds it is accepted (and opens nothing).
     const accepted = new ReplicaRouter<string>({
       primary: { name: 'primary', connection: UNUSED, target: 'primary' },
       replicas: [],
@@ -439,13 +442,13 @@ describe('настройки', () => {
   });
 });
 
-describe('память о позициях токенов для потолка частоты зондов', () => {
+describe('the memory of token positions for the probe frequency ceiling', () => {
   const memoryOf = (router: ReplicaRouter<string>): Map<string, number> =>
     (router as unknown as { seenPositions: Map<string, number> }).seenPositions;
   const closedRouter = (): ReplicaRouter<string> => {
     const router = new ReplicaRouter<string>({
       primary: { name: 'primary', connection: UNUSED, target: 'primary' },
-      // Узел за закрытым портом: первый зонд отказывает сразу, отказ живёт в кэше — дальше без зондов.
+      // A node behind a closed port: the first probe is refused right away, the refusal lives in the cache — no probes after that.
       replicas: [{ name: 'r1', connection: UNUSED, target: 'r1' }],
       secrets: [SPEC_SECRET],
       wallClock: () => AT,
@@ -457,7 +460,7 @@ describe('память о позициях токенов для потолка 
   const tokenAt = (lsn: number, issuedAt = AT): string =>
     new TokenCodec([SPEC_SECRET]).encode({ systemId: '1', timeline: 1, lsn: BigInt(lsn) }, issuedAt);
 
-  it('не больше POSITION_MEMORY позиций: ключи приходят от клиентов, вытесняется давно не встречавшаяся', async () => {
+  it('no more than POSITION_MEMORY positions: the keys come from clients, the one not seen for the longest time is evicted', async () => {
     const router = closedRouter();
     const total = REPLICA_SYNC_DEFAULTS.POSITION_MEMORY + 100;
     for (let i = 0; i < total; i += 1) {
@@ -468,7 +471,7 @@ describe('память о позициях токенов для потолка 
     expect(memoryOf(router).has(`1/1/${(total - 1).toString(16)}`)).toBe(true);
   });
 
-  it('LRU: позиция, которую читают, остаётся при потоке новых (FIFO вытеснил бы её первой)', async () => {
+  it('LRU: a position that is being read stays under a stream of new ones (FIFO would evict it first)', async () => {
     const router = closedRouter();
     const hot = tokenAt(0);
     await router.route(hot);
@@ -482,7 +485,7 @@ describe('память о позициях токенов для потолка 
     expect(memoryOf(router).size).toBe(REPLICA_SYNC_DEFAULTS.POSITION_MEMORY);
   });
 
-  it('токены одной позиции (разные моменты выдачи) — одна запись памяти', async () => {
+  it('tokens of one position (different issue moments) are one memory entry', async () => {
     const router = closedRouter();
     for (let i = 0; i < 2_000; i += 1) {
       await router.route(tokenAt(i % 10, AT + i));
@@ -491,18 +494,18 @@ describe('память о позициях токенов для потолка 
   });
 });
 
-describe('какие причины «мастер» стареют', () => {
-  it('таблица по ВСЕМ значениям ROUTE_REASON: стареют только failover, подмена кластера и «впереди мастера»', () => {
+describe('which "primary" reasons age', () => {
+  it('a table over ALL values of ROUTE_REASON: only failover, a cluster substitution and "ahead of the primary" age', () => {
     const unsatisfiable = (ReplicaRouter as unknown as { UNSATISFIABLE: ReadonlySet<string> }).UNSATISFIABLE;
     const expected: Record<RouteReason, boolean> = {
       'replica-caught-up': false,
       'replica-within-lag': false,
       'no-replicas': false,
       'token-invalid': false,
-      // Позиция неизвестна — «как без токена» могло бы увести на реплику без записи.
+      // The position is unknown — "as without a token" could lead to a replica without the write.
       'token-unresolved': false,
       'token-other-timeline': true,
-      // Только по зонду мастера, начатому после первой встречи с позицией (fallbackReason).
+      // Only by a primary probe started after the first encounter with the position (fallbackReason).
       'token-ahead-of-primary': true,
       'token-foreign': true,
       'no-replica-eligible': false,

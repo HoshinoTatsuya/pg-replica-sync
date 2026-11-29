@@ -1,27 +1,27 @@
 #!/usr/bin/env bash
-# Поднимает НАСТОЯЩУЮ потоковую репликацию в docker: мастер и три реплики из
-# одного образа postgres в своей сети. Реплика создаётся `pg_basebackup -R`
-# (standby.signal + primary_conninfo) со своим физическим слотом. Адреса
-# отдаются в окружении и запускается переданная команда; контейнеры (с томами)
-# и сеть убираются в trap при любом исходе.
+# Starts a REAL streaming replication in docker: a primary and three replicas from
+# one postgres image in their own network. A replica is created with `pg_basebackup -R`
+# (standby.signal + primary_conninfo) with its own physical slot. The addresses
+# are passed in the environment and the given command runs; the containers (with volumes)
+# and the network are removed in a trap on any outcome.
 #
-# PG_PRIMARY_URL, PG_REPLICA1_URL, PG_REPLICA2_URL, PG_REPLICA3_URL — адреса
-#   суперпользователя (test/test); роль приложения без суперправ — app/app
-#   (членство pg_monitor — ровно то, что нужно зонду состояния).
-# Третья реплика — расходная: спека промоции делает её мастером, остальные две
-#   продолжают следовать за исходным мастером, и соседние спеки этого не видят.
-# PG_BOUNCER_TX_URL — pgbouncer в режиме transaction над replica1 и replica2
-#   (несколько хостов, новые серверные соединения — по кругу): «балансировщик», который
-#   привязывает к серверу только транзакцию (роль app/app).
-# PG_CASCADE_URL — каскадная реплика (реплика replica1), PG_ARCHIVE_URL — реплика
-#   ТОЛЬКО через архив WAL (restore_command, без primary_conninfo): мастер архивирует
-#   сегменты в общий том.
-# Все семь адресов уже заданы (своя топология) — docker не нужен.
-# PG_TEST_IMAGE — образ postgres (по умолчанию postgres:17-alpine; поддерживаются 15–18),
-#   PG_BOUNCER_IMAGE — образ pgbouncer; по умолчанию закреплён digest, на котором проверено
-#   (PgBouncer 1.26.1): плавающий тег сменил бы pgbouncer под спеками незаметно.
-# PG_REPLICATION_BIND / PG_REPLICATION_HOST — где публиковать порты и по какому
-#   адресу к ним ходить (по умолчанию 127.0.0.1; в CI с docker:dind — 0.0.0.0 и docker).
+# PG_PRIMARY_URL, PG_REPLICA1_URL, PG_REPLICA2_URL, PG_REPLICA3_URL are the superuser
+#   addresses (test/test); the application role without superuser rights is app/app
+#   (pg_monitor membership — exactly what the state probe needs).
+# The third replica is expendable: the promotion spec makes it the primary, the other two
+#   keep following the original primary, and the neighbouring specs do not see this.
+# PG_BOUNCER_TX_URL is pgbouncer in transaction mode over replica1 and replica2
+#   (several hosts, new server connections round-robin): a "balancer" that
+#   binds only a transaction to a server (the role app/app).
+# PG_CASCADE_URL is a cascading replica (a replica of replica1), PG_ARCHIVE_URL is a replica
+#   ONLY through the WAL archive (restore_command, without primary_conninfo): the primary archives
+#   segments into a shared volume.
+# All seven addresses already set (an own topology) — docker is not needed.
+# PG_TEST_IMAGE is the postgres image (postgres:17-alpine by default; 15–18 are supported),
+#   PG_BOUNCER_IMAGE is the pgbouncer image; by default the digest it was checked on is pinned
+#   (PgBouncer 1.26.1): a floating tag would change pgbouncer under the specs unnoticed.
+# PG_REPLICATION_BIND / PG_REPLICATION_HOST are where to publish the ports and at which
+#   address to reach them (127.0.0.1 by default; in CI with docker:dind — 0.0.0.0 and docker).
 set -euo pipefail
 if [[ -n "${PG_PRIMARY_URL:-}" && -n "${PG_REPLICA1_URL:-}" && -n "${PG_REPLICA2_URL:-}" && -n "${PG_REPLICA3_URL:-}" && -n "${PG_BOUNCER_TX_URL:-}" && -n "${PG_CASCADE_URL:-}" && -n "${PG_ARCHIVE_URL:-}" ]]; then
   exec "$@"
@@ -54,8 +54,8 @@ port_of() {
   docker port "$1" 5432/tcp | head -1 | sed 's/.*://'
 }
 
-# Готовность — настоящим запросом ПО TCP (временный сервер initdb слушает только
-# unix-сокет и затем перезапускается). $2 — ожидаемый pg_is_in_recovery().
+# Readiness is a real query OVER TCP (the temporary initdb server listens only on a
+# unix socket and then restarts). $2 is the expected pg_is_in_recovery().
 wait_ready() {
   local name="$1" expect="$2"
   for _ in $(seq 1 240); do
@@ -64,7 +64,7 @@ wait_ready() {
     fi
     sleep 0.5
   done
-  echo "${name} не поднялся (ожидался pg_is_in_recovery() = ${expect})" >&2
+  echo "${name} did not start (expected pg_is_in_recovery() = ${expect})" >&2
   docker logs "${name}" 2>&1 | tail -20 >&2
   return 1
 }
@@ -100,8 +100,8 @@ for replica in "${REPLICAS[@]}"; do
   wait_ready "${replica}" t
 done
 
-# Каскадная — от replica1 (без слота); архивная — копия мастера, standby.signal без
-# primary_conninfo: WAL только из архива.
+# The cascading one is from replica1 (without a slot); the archive one is a copy of the primary, standby.signal without
+# primary_conninfo: WAL only from the archive.
 docker run -d --name "${CASCADE}" --network "${NET}" --user postgres \
   -e PGPASSWORD=replicator -p "${BIND}:0:5432" --entrypoint sh "${IMAGE}" -c \
   "set -e; pg_basebackup -h ${REPLICAS[0]} -U replicator -D \"\$PGDATA\" -R -X stream -c fast; chmod 700 \"\$PGDATA\"; exec postgres -c primary_slot_name=''" >/dev/null
@@ -111,10 +111,10 @@ docker run -d --name "${ARCHIVE_REPLICA}" --network "${NET}" --user postgres -v 
 wait_ready "${CASCADE}" t
 wait_ready "${ARCHIVE_REPLICA}" t
 
-# pgbouncer в режиме transaction над replica1 и replica2: каждая транзакция —
-# на любой из двух серверов (новые серверные соединения — по кругу хостов,
-# простаивающие — в порядке очереди). Проверка готовности — настоящим запросом
-# через pgbouncer из одноразового контейнера той же сети.
+# pgbouncer in transaction mode over replica1 and replica2: each transaction goes
+# to either of the two servers (new server connections round-robin over the hosts,
+# idle ones in queue order). The readiness check is a real query
+# through pgbouncer from a throwaway container of the same network.
 chmod 755 "${BOUNCER_DIR}"
 cat >"${BOUNCER_DIR}/pgbouncer.ini" <<INI
 [databases]
@@ -145,7 +145,7 @@ for _ in $(seq 1 120); do
   sleep 0.5
 done
 if [[ "${bouncer_ready}" != 1 ]]; then
-  echo "pgbouncer не поднялся" >&2
+  echo "pgbouncer did not start" >&2
   docker logs "${BOUNCER}" 2>&1 | tail -20 >&2
   exit 1
 fi

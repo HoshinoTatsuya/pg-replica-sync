@@ -1,12 +1,12 @@
 'use strict';
 /**
- * Замер цены маршрутизации на настоящей репликации (мастер + 2 реплики):
- * сколько стоит зонд состояния, сколько зондов приходится на чтение в разных
- * сценариях и сколько добавляет route() к чтению.
+ * A measurement of the routing cost on a real replication (a primary + 2 replicas):
+ * how much the state probe costs, how many probes there are per read in different
+ * scenarios and how much route() adds to a read.
  *
- * Запуск: pnpm build && scripts/with-replication.sh node bench/cost.cjs
- * Роль — app (pg_monitor), как у приложения. Цифры — для этой машины и docker
- * на ней: важны отношения (зондов на чтение, доля от чтения), а не абсолютные мс.
+ * Run: pnpm build && scripts/with-replication.sh node bench/cost.cjs
+ * The role is app (pg_monitor), as for the application. The numbers are for this machine and docker
+ * on it: what matters are the ratios (probes per read, the share of the read), not the absolute ms.
  */
 const { performance } = require('node:perf_hooks');
 const { Client, Pool } = require('pg');
@@ -69,7 +69,7 @@ async function main() {
       ...options,
     });
 
-  // 1. Чтения с одним и тем же (старым) токеном: позиция в кэше — зондов почти нет.
+  // 1. Reads with one and the same (old) token: the position is in the cache — almost no probes.
   {
     const router = makeRouter();
     const token = await router.issueToken(primary);
@@ -80,7 +80,7 @@ async function main() {
     await router.close();
   }
 
-  // 1б. Тот же токен, но чтения растянуты на ~3 с (пауза 1 мс): зонды — раз в потолок кэша, а не на чтение.
+  // 1b. The same token, but the reads are stretched over ~3 s (a 1 ms pause): probes once per cache ceiling, not per read.
   {
     const router = makeRouter();
     const token = await router.issueToken(primary);
@@ -96,8 +96,8 @@ async function main() {
     await router.close();
   }
 
-  // 2. Запись → чтение с НОВЫМ токеном каждый раз: позиция впереди кэша — свежий зонд реплик.
-  //    Дважды: с потолком частоты зондов по умолчанию и без него (minProbeIntervalMs: 0).
+  // 2. Write → read with a NEW token each time: the position is ahead of the cache — a fresh probe of the replicas.
+  //    Twice: with the default probe frequency ceiling and without it (minProbeIntervalMs: 0).
   for (const [label, options] of [['writeThenRead', {}], ['writeThenReadNoProbeCeiling', { minProbeIntervalMs: 0 }]]) {
     const router = makeRouter(options);
     let id = label === 'writeThenRead' ? 10_000 : 20_000;
@@ -126,8 +126,8 @@ async function main() {
     await router.close();
   }
 
-  // 2б. Буря: реплики отстают (задержка применения), 50 параллельных потоков читают с токеном
-  //     впереди них 2 с. Зондов в секунду — с потолком частоты по умолчанию и без него.
+  // 2b. A storm: the replicas lag (an apply delay), 50 parallel streams read with a token
+  //     2 s ahead of them. Probes per second — with the default frequency ceiling and without it.
   {
     const ADMIN_R1 = process.env.PG_REPLICA1_URL;
     const ADMIN_R2 = process.env.PG_REPLICA2_URL;
@@ -176,7 +176,7 @@ async function main() {
     }
   }
 
-  // 3. Без токена: зонд мастера и реплик раз в потолок кэша (250 мс).
+  // 3. Without a token: a probe of the primary and the replicas once per cache ceiling (250 ms).
   {
     const router = makeRouter();
     const started = performance.now();
@@ -187,7 +187,7 @@ async function main() {
     await router.close();
   }
 
-  // 4. Без кэша (потолок 1 мс): каждый route() — зонды. Это и есть «лишний запрос на чтение».
+  // 4. Without a cache (a 1 ms ceiling): each route() means probes. This is exactly "an extra query per read".
   {
     const router = new ReplicaRouter({
       primary: { name: 'primary', connection: PRIMARY, target: primary },

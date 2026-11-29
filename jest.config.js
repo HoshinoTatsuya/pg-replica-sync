@@ -1,7 +1,7 @@
 /**
- * Полный набор запускается ТОЛЬКО через `pnpm test` (jest-groups: группы
- * ≤300 тестов, ≤2 воркера, последовательно). Прямой `jest` — для одного-двух
- * файлов и тоже с --maxWorkers=2.
+ * The full suite runs ONLY through `pnpm test` (jest-groups: groups of
+ * ≤300 tests, ≤2 workers, sequentially). A direct `jest` is for one or two
+ * files, and also with --maxWorkers=2.
  */
 /** @type {import('jest').Config} */
 module.exports = {

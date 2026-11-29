@@ -1,21 +1,21 @@
 import type { WalLayout } from './types/wal-layout.type';
 
 /**
- * Позиция для токена по позиции вставки мастера.
+ * The position for a token by the primary insert position.
  *
- * `pg_current_wal_insert_lsn()`, когда последняя запись кончилась ровно на
- * границе страницы WAL (или сразу после переключения сегмента), стоит ЗА
- * заголовком новой страницы, где записи ещё нет, а воспроизведение реплики —
- * на самой границе (конец последней записи). Такую позицию реплика проходила
- * только со следующей записью WAL — на простаивающем мастере это ожидание без
- * верхней границы. Байты заголовка — не байты записи: ни одна запись не
- * кончается внутри него, поэтому граница страницы — та же позиция «после
- * всего записанного», и токен берёт её.
+ * `pg_current_wal_insert_lsn()`, when the last record ended exactly on a
+ * WAL page boundary (or right after a segment switch), stands BEHIND
+ * the header of the new page, where there is no record yet, while the replica replay is
+ * at the boundary itself (the end of the last record). A replica passed such a position
+ * only with the next WAL record — on an idle primary this is a wait without an
+ * upper bound. The header bytes are not record bytes: no record
+ * ends inside it, so the page boundary is the same position "after
+ * everything written", and the token takes it.
  *
- * Размеры заголовков — из раскладки сервера (`pg_control_init()`):
- * короткий = MAXALIGN(20), длинный (первая страница сегмента) = MAXALIGN(36)
- * (24 и 40 при выравнивании 8). Раскладка не определилась или выравнивание
- * не 4 и не 8 — позиция вставки как есть: ошибка в сторону мастера.
+ * The header sizes come from the server layout (`pg_control_init()`):
+ * short = MAXALIGN(20), long (the first page of a segment) = MAXALIGN(36)
+ * (24 and 40 with alignment 8). If the layout was not determined or the alignment
+ * is neither 4 nor 8, the insert position as is: an error on the side of the primary.
  */
 export function tokenLsn(insertLsn: bigint, layout: WalLayout | null): bigint {
   if (layout === null || (layout.maxAlign !== 4 && layout.maxAlign !== 8)) {

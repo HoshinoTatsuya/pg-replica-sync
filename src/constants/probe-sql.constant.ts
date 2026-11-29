@@ -1,32 +1,32 @@
 import { deepFreeze } from '../deep-freeze';
 
 /**
- * Зонд состояния узла — один запрос, одинаковый для мастера и реплики.
- * Функции, падающие «не в том» режиме (`pg_get_wal_replay_pause_state` вне
- * recovery, `pg_walfile_name` в recovery), — под CASE: Postgres вычисляет
- * ветку только при выполнении условия (проверено на 17).
+ * The node state probe is one query, the same for the primary and a replica.
+ * Functions that fail in the "wrong" mode (`pg_get_wal_replay_pause_state` outside
+ * recovery, `pg_walfile_name` in recovery) are under CASE: Postgres evaluates
+ * a branch only when its condition holds (checked on 17).
  *
- * - Линия времени мастера — из имени WAL-файла текущей позиции вставки:
- *   `pg_control_checkpoint().timeline_id` после промоции остаётся старым до
- *   ближайшей контрольной точки (замер: промоция → 2 по WAL, 1 по checkpoint).
- * - Линия времени реплики — `pg_stat_wal_receiver.received_tli`; без
- *   pg_read_all_stats колонка пуста (замер под ролью без прав), поэтому право
- *   запрашивается тем же запросом: «нет прав» и «приёмник стоит» — разные причины.
- * - Позиция мастера — `pg_current_wal_insert_lsn()`, а не `pg_current_wal_lsn()`:
- *   при `synchronous_commit = off` запись коммита может быть ещё не записана,
- *   и позиция записи окажется МЕНЬШЕ конца коммита. Позиция вставки — нет.
- * - `write_pending` — у соединения есть номер незавершённой транзакции: токен,
- *   выданный до COMMIT, был бы меньше позиции коммита, и реплика «догнала бы»
- *   его без этой записи. Такой токен не выдаётся.
- * - `started_at` — момент старта postmaster в секундах эпохи (не `::text`
- *   метки времени: её вид зависит от DateStyle и TimeZone сессии, и одно и то
- *   же соединение чтения и зонда давали бы разные экземпляры): вместе с
- *   `system_identifier` это экземпляр сервера. После перезапуска реплики позиция воспроизведения
- *   откатывается к minRecoveryPoint (замер: на 69–94 МБ), и всё, что снято до
- *   перезапуска, к ней больше не относится.
- * - `wal_layout` — выравнивание, размер страницы и сегмента WAL мастера
- *   (`pg_control_init()`): по ним позиция вставки сразу за заголовком страницы
- *   сводится к границе страницы (`tokenLsn`).
+ * - The primary timeline comes from the WAL file name of the current insert position:
+ *   `pg_control_checkpoint().timeline_id` after a promotion stays old until
+ *   the next checkpoint (measured: promotion → 2 by WAL, 1 by checkpoint).
+ * - The replica timeline is `pg_stat_wal_receiver.received_tli`; without
+ *   pg_read_all_stats the column is empty (measured under a role without privileges), so the privilege
+ *   is requested by the same query: "no privileges" and "the receiver is stopped" are different reasons.
+ * - The primary position is `pg_current_wal_insert_lsn()`, not `pg_current_wal_lsn()`:
+ *   with `synchronous_commit = off` the commit record may not be written yet,
+ *   and the write position would be SMALLER than the end of the commit. The insert position is not.
+ * - `write_pending`: the connection has the number of an unfinished transaction: a token
+ *   issued before COMMIT would be smaller than the commit position, and a replica would "catch up with"
+ *   it without this write. Such a token is not issued.
+ * - `started_at` is the postmaster start moment in epoch seconds (not the `::text`
+ *   of a timestamp: its form depends on the DateStyle and TimeZone of the session, and one and the
+ *   same read and probe connection would give different instances): together with
+ *   `system_identifier` this is the server instance. After a replica restart the replay position
+ *   rolls back to minRecoveryPoint (measured: by 69–94 MB), and everything taken before
+ *   the restart no longer applies to it.
+ * - `wal_layout` is the alignment, the page size and the WAL segment size of the primary
+ *   (`pg_control_init()`): by them an insert position right after a page header
+ *   is reduced to the page boundary (`tokenLsn`).
  */
 export const PROBE_SQL = {
   STATE: `SELECT pg_is_in_recovery() AS in_recovery,

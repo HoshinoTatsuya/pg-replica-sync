@@ -1,6 +1,6 @@
 import type { ProbeOutcome } from './probe-outcome.type';
 
-/** Зонд узла выполнен (для метрик: число зондов, отказы, задержка). */
+/** A node probe is done (for metrics: the number of probes, refusals, the latency). */
 export interface ProbeEvent {
   readonly node: string;
   readonly outcome: ProbeOutcome;

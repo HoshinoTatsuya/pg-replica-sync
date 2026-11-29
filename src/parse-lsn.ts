@@ -2,9 +2,9 @@ import { WAL_FORMAT } from './constants/wal-format.constant';
 import { InvalidLsnError } from './invalid-lsn.error';
 
 /**
- * `X/Y` → 64-битная позиция `X·2³² + Y`. Сравнивать позиции строками нельзя:
- * `'10/0' < '9/0'` и `'0/FFFFFFFF' > '1/0'` лексикографически, а по WAL —
- * наоборот. Всё, что не в форме Postgres, — отказ, а не «ноль».
+ * `X/Y` → a 64-bit position `X·2³² + Y`. Positions cannot be compared as strings:
+ * `'10/0' < '9/0'` and `'0/FFFFFFFF' > '1/0'` lexicographically, while by WAL it is
+ * the other way around. Everything not in the Postgres form is a refusal, not "zero".
  */
 export function parseLsn(text: string): bigint {
   const match = WAL_FORMAT.LSN_TEXT.exec(text);

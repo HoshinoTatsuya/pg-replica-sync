@@ -4,6 +4,14 @@ All notable changes to this package are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the package uses
 [Semantic Versioning](https://semver.org/) (before 1.0 a breaking change bumps the minor version).
 
+## 0.3.0 — 2026-11-29
+
+- **Breaking for anyone matching message text:** all error messages (`InvalidReplicaSyncOptionsError`,
+  `ProbeTimeoutError`, `TransactionNotOpenError`, `TransactionNotCommittedError`, `InvalidLsnError` and
+  the router's own errors), the `detail` of an `invalid` decoded token, log lines of the scripts, code
+  comments and test names are now in English. Error classes, `ROUTE_REASON` and `EXCLUSION_REASON`
+  values are unchanged — match on them instead of text.
+
 ## 0.2.2 — 2026-11-21
 
 First public release as `@hoshinotatsuya/pg-replica-sync`, MIT; documentation in English and Russian; no

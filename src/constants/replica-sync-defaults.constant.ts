@@ -1,54 +1,54 @@
 import { deepFreeze } from '../deep-freeze';
 
-/** Умолчания маршрутизатора; каждое переопределяется опцией с тем же смыслом. */
+/** The router defaults; each one is overridden by an option with the same meaning. */
 export const REPLICA_SYNC_DEFAULTS = {
-  /** Сколько живёт состояние узла в кэше, мс. */
+  /** How long a node state lives in the cache, ms. */
   STATE_TTL_MS: 250,
   /**
-   * Потолок `stateTtlMs`, мс: окно, в котором перезапуск реплики (позиция
-   * воспроизведения после него МЕНЬШЕ — откат к minRecoveryPoint) может остаться
-   * незамеченным, если потеря соединения зонда не дошла до клиента.
+   * The ceiling of `stateTtlMs`, ms: the window in which a replica restart (the replay
+   * position after it is SMALLER — a rollback to minRecoveryPoint) may stay
+   * unnoticed if the loss of the probe connection did not reach the client.
    */
   MAX_STATE_TTL_MS: 1_000,
-  /** Потолок одного зонда (установка соединения + запрос), мс. */
+  /** The ceiling of one probe (connection establishment + query), ms. */
   PROBE_TIMEOUT_MS: 1_000,
   /**
-   * Потолок жизни соединения зонда, которое не установилось или запрос на котором
-   * не ответил, мс (с начала установки или запроса). Зонд, не уложившийся в
-   * `PROBE_TIMEOUT_MS`, — отказ этого зонда, но соединение не рвётся до этого
-   * потолка: медленная, но живая реплика (установка дольше потолка зонда) получает
-   * готовое соединение к следующему зонду, а замёрзшая остаётся недоступной.
+   * The lifetime ceiling of a probe connection that did not get established or on which a query
+   * did not answer, ms (from the start of the establishment or the query). A probe that did not fit into
+   * `PROBE_TIMEOUT_MS` is a refusal of this probe, but the connection is not torn until this
+   * ceiling: a slow but alive replica (establishment longer than the probe ceiling) gets
+   * a ready connection for the next probe, and a frozen one stays unavailable.
    */
   CONNECT_TIMEOUT_MS: 10_000,
-  /** Сколько узел, не ответивший зонду, не опрашивается снова, мс. */
+  /** How long a node that did not answer a probe is not polled again, ms. */
   UNAVAILABLE_RETRY_MS: 2_000,
-  /** Без токена: потолок отставания реплики от мастера, байт WAL. */
+  /** Without a token: the ceiling of a replica lag behind the primary, bytes of WAL. */
   MAX_LAG_BYTES: 1_048_576,
-  /** Ожидание догоняния перед уходом на мастер, мс (0 — не ждать). */
+  /** Waiting for catch-up before going to the primary, ms (0 — do not wait). */
   WAIT_FOR_CATCH_UP_MS: 0,
-  /** Интервал опроса реплик во время ожидания, мс. */
+  /** The interval of polling the replicas during the wait, ms. */
   CATCH_UP_POLL_MS: 10,
   /**
-   * Не чаще одного нового зонда узла за столько мс, при любом числе чтений:
-   * токен впереди реплики требует свежего зонда, и без потолка отставшие реплики
-   * опрашивались бы на каждое чтение.
+   * No more than one new probe of a node per this many ms, with any number of reads:
+   * a token ahead of a replica requires a fresh probe, and without a ceiling lagging replicas
+   * would be polled on every read.
    */
   MIN_PROBE_INTERVAL_MS: 10,
   /**
-   * Сколько токен, который после failover ни одна реплика выполнить не может
-   * (другая линия времени, другой кластер, впереди мастера), держит чтения на
-   * мастере, мс; старше — чтение как без токена. Токен «без позиции» не
-   * стареет: его позиция неизвестна.
+   * How long a token that after a failover no replica can satisfy
+   * (another timeline, another cluster, ahead of the primary) holds reads on the
+   * primary, ms; an older one is read as without a token. A token "without a position" does not
+   * age: its position is unknown.
    */
   TOKEN_TTL_MS: 60_000,
   /**
-   * Сколько позиций токенов маршрутизатор помнит (момент первой встречи — для
-   * потолка частоты зондов и истечения); вытесняется давно не встречавшаяся (LRU).
+   * How many token positions the router remembers (the moment of the first encounter — for
+   * the probe frequency ceiling and expiry); the one not seen for the longest time is evicted (LRU).
    */
   POSITION_MEMORY: 1_024,
-  /** Потолок значений, которые идут в таймеры (`setTimeout` больше 2³¹−1 мс срабатывает через 1 мс). */
+  /** The ceiling of values that go into timers (`setTimeout` above 2³¹−1 ms fires after 1 ms). */
   MAX_TIMER_MS: 2_147_483_647,
-  /** `application_name` соединений зонда, если адрес его не задаёт: видно в pg_stat_activity. */
+  /** The `application_name` of the probe connections if the address does not set it: visible in pg_stat_activity. */
   APPLICATION_NAME: 'pg-replica-sync',
 } as const;
 deepFreeze(REPLICA_SYNC_DEFAULTS);

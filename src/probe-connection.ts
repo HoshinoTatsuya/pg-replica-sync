@@ -6,23 +6,23 @@ import { ProbeConnectionClosedError } from './probe-connection-closed.error';
 import { ProbeTimeoutError } from './probe-timeout.error';
 
 /**
- * Своё соединение зонда к узлу: ленивое, одно. У зонда два потолка:
+ * An own probe connection to a node: lazy, one. A probe has two ceilings:
  *
- * - `timeoutMs` — потолок ОДНОГО зонда (установка соединения и запрос вместе):
- *   не уложился — отказ этого зонда;
- * - `connectTimeoutMs` — потолок жизни соединения, которое не установилось или
- *   запрос на котором не ответил (с начала установки или запроса). Зонд, отказавший
- *   по своему потолку, соединение НЕ рвёт: установка и запрос доживают до этого
- *   потолка. Медленная, но живая реплика (установка — несколько RTT, дольше
- *   потолка зонда) так получает готовое соединение к следующему зонду, а не
- *   начинает установку заново навсегда; замёрзшая не отвечает и к этому потолку —
- *   соединение рвётся, следующий зонд открывает новое.
+ * - `timeoutMs` is the ceiling of ONE probe (connection establishment and the query together):
+ *   if it does not fit, this probe is refused;
+ * - `connectTimeoutMs` is the lifetime ceiling of a connection that did not get established or
+ *   on which a query did not answer (from the start of the establishment or the query). A probe refused
+ *   by its own ceiling does NOT tear the connection: the establishment and the query live until this
+ *   ceiling. A slow but alive replica (establishment takes several RTTs, longer than
+ *   the probe ceiling) this way gets a ready connection for the next probe instead of
+ *   starting the establishment anew forever; a frozen one does not answer by this ceiling either —
+ *   the connection is torn, the next probe opens a new one.
  *
- * Отказ соединения (не потолок) — закрывается именно ТО соединение, на котором
- * был запрос: отказ старого запроса не рвёт уже новое здоровое. Потеря соединения
- * не по нашей воле (сервер перезапущен, сеть оборвана) — `onLost`: состояние,
- * снятое через него, больше ничего не доказывает. После `close()` соединение
- * больше не открывается: запрос — отказ сразу.
+ * A connection refusal (not a ceiling) closes exactly THE connection on which
+ * the query was: a refusal of an old query does not tear an already new healthy one. A connection loss
+ * not by our will (the server restarted, the network broke) is `onLost`: the state
+ * taken through it proves nothing anymore. After `close()` the connection
+ * is no longer opened: a query is refused right away.
  */
 export class ProbeConnection {
   private client: Client | null = null;
@@ -59,14 +59,14 @@ export class ProbeConnection {
       } else if (pending !== null) {
         this.expireIfSilent(client, pending);
       }
-      // Потолок зонда во время установки: установку ограничивает свой таймер (`connected`).
+      // The probe ceiling during establishment: the establishment is bounded by its own timer (`connected`).
       throw error;
     } finally {
       clearTimeout(timer);
     }
   }
 
-  /** Закрыть и больше не открывать. Идущая установка соединения тоже обрывается. */
+  /** Close and never open again. An ongoing connection establishment is cut too. */
   async close(): Promise<void> {
     this.closed = true;
     const client = this.client;
@@ -88,12 +88,12 @@ export class ProbeConnection {
   }
 
   /**
-   * Запрос не уложился в потолок зонда: соединение живёт, пока запрос не ответит,
-   * но не дольше `connectTimeoutMs` с его начала (потолок зонда уже прошёл).
+   * The query did not fit into the probe ceiling: the connection lives until the query answers,
+   * but no longer than `connectTimeoutMs` from its start (the probe ceiling has already passed).
    */
   private expireIfSilent(client: Client, pending: Promise<unknown>): void {
     const timer = setTimeout(() => this.discard(client), Math.max(0, this.connectTimeoutMs - this.timeoutMs));
-    // Таймер уборки не держит процесс: соединение и так закроет close().
+    // The cleanup timer does not hold the process: close() closes the connection anyway.
     timer.unref();
     const settle = (): void => clearTimeout(timer);
     pending.then(settle, settle);
@@ -108,15 +108,15 @@ export class ProbeConnection {
         ? { connectionString: this.connection, application_name: REPLICA_SYNC_DEFAULTS.APPLICATION_NAME }
         : { application_name: REPLICA_SYNC_DEFAULTS.APPLICATION_NAME, ...this.connection };
     const client = new Client(config);
-    // Обрыв простаивающего соединения сервером — событие error: без слушателя оно роняет процесс.
+    // A termination of an idle connection by the server is an error event: without a listener it crashes the process.
     client.on('error', () => this.lose(client));
     client.on('end', () => this.lose(client));
     this.client = client;
-    // Установка, не завершившаяся за свой потолок, обрывается (замёрзший узел).
+    // An establishment that did not finish within its ceiling is cut (a frozen node).
     const connectTimer = setTimeout(() => this.discard(client), this.connectTimeoutMs);
     connectTimer.unref();
     const ready = client.connect().then(() => client);
-    // Отказ установки после потолка зонда некому принять: без обработчика — unhandled rejection.
+    // A refusal of an establishment after the probe ceiling has no one to accept it: without a handler it is an unhandled rejection.
     ready.then(
       () => clearTimeout(connectTimer),
       () => {
@@ -128,7 +128,7 @@ export class ProbeConnection {
     return { client, ready };
   }
 
-  /** Соединение потеряно не по нашей воле: сообщить, если это было текущее соединение. */
+  /** The connection is lost not by our will: report it if it was the current connection. */
   private lose(target: Client): void {
     const current = this.client === target;
     this.discard(target);
@@ -137,7 +137,7 @@ export class ProbeConnection {
     }
   }
 
-  /** Закрыть ровно `target`; текущим оно перестаёт быть, только если им и было. */
+  /** Close exactly `target`; it stops being the current one only if it was. */
   private discard(target: Client): void {
     if (this.client === target) {
       this.client = null;

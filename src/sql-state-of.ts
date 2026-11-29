@@ -1,10 +1,10 @@
 /**
- * SQLSTATE отказа: поле `code` самого исключения или первого в цепочке `cause`,
- * у которого оно — пять символов `[0-9A-Z]`. Обёртки (ORM, свой слой доступа)
- * переносят отказ драйвера в `cause`, а своё `code` ставят иным или не ставят:
- * без обхода цепочки «нет транзакции» и «транзакция в ошибке» не опознавались бы,
- * и вместо их обработки уходил бы повторный бросок. Глубина обхода ограничена
- * (цепочка с циклом не зацикливает); бросающий геттер — «кода нет».
+ * The SQLSTATE of a refusal: the `code` field of the exception itself or of the first one in the `cause` chain
+ * where it is five characters `[0-9A-Z]`. Wrappers (an ORM, an own access layer)
+ * move the driver refusal into `cause` and set their own `code` differently or do not set it:
+ * without walking the chain "no transaction" and "the transaction is in error" would not be recognised,
+ * and instead of handling them a repeated throw would go out. The walk depth is bounded
+ * (a chain with a cycle does not loop); a throwing getter means "there is no code".
  */
 export function sqlStateOf(error: unknown): string | null {
   const maxDepth = 16;

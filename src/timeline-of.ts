@@ -1,8 +1,8 @@
 import { WAL_FORMAT } from './constants/wal-format.constant';
 
 /**
- * Линия времени узла: реплики — `received_tli` приёмника WAL, мастера — из
- * имени WAL-файла позиции вставки. `null` — не определилась.
+ * The timeline of a node: of replicas — the `received_tli` of the WAL receiver, of the primary — from
+ * the WAL file name of the insert position. `null` means not determined.
  */
 export function timelineOf(inRecovery: boolean, receivedTli: unknown, walFile: unknown): number | null {
   if (inRecovery) {

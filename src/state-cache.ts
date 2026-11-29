@@ -3,19 +3,19 @@ import type { Clock } from './types/clock.type';
 import type { ProbeOutcome } from './types/probe-outcome.type';
 
 /**
- * Кэш состояния узлов с потолком жизни. Потолок проверяется не только на
- * чтении: просроченные записи ВЫСЕЛЯЮТСЯ при каждом обращении, а ключи — только
- * узлы из настройки, поэтому кэш не растёт ни от времени, ни от ввода.
- * Отказ зонда живёт своё время (`failureTtlMs`): недоступный узел не опрашивается
- * на каждом чтении, и замёрзший узел не задерживает каждый запрос на потолок зонда.
- * `delete` — соединение зонда узла потеряно (перезапуск сервера): снятое через
- * него состояние больше ничего не доказывает и не доживает до потолка.
+ * A cache of node states with a lifetime ceiling. The ceiling is checked not only on
+ * read: expired entries are EVICTED on every access, and the keys are only
+ * the nodes from the configuration, so the cache grows neither with time nor with input.
+ * A probe refusal lives its own time (`failureTtlMs`): an unavailable node is not polled
+ * on every read, and a frozen node does not delay every query by the probe ceiling.
+ * `delete`: the probe connection of the node is lost (a server restart): the state taken through
+ * it proves nothing anymore and does not live until the ceiling.
  *
- * Часы кэша приходят снаружи (опция `clock`) и могут шагнуть назад (NTP, часы
- * стенда) или вернуть не-число. Потолок записи отсчитан по прежним часам, и после
- * шага назад на час она жила бы лишний час — пауза или промоция узла не
- * замечались бы. Поэтому шаг назад и не-число выселяют ВСЕ записи, а запись по
- * не-числу не кладётся: кэша нет, пока часы не вернут конечное значение.
+ * The cache clock comes from outside (the `clock` option) and can step back (NTP, the clock of
+ * the stand) or return a non-number. The ceiling of an entry is counted by the previous clock, and after
+ * a step back by an hour it would live an extra hour — a pause or a promotion of the node would
+ * go unnoticed. So a step back and a non-number evict ALL entries, and an entry is not stored on
+ * a non-number: there is no cache until the clock returns a finite value.
  */
 export class StateCache {
   private readonly entries = new Map<string, CacheEntry>();
@@ -39,7 +39,7 @@ export class StateCache {
     probe: { readonly seq: number; readonly startedAt: number },
   ): void {
     if (!this.nodes.has(node)) {
-      throw new Error(`узел ${JSON.stringify(node)} не из настройки маршрутизатора`);
+      throw new Error(`the node ${JSON.stringify(node)} is not from the router configuration`);
     }
     const now = this.evictExpired();
     if (now === null) {
@@ -58,13 +58,13 @@ export class StateCache {
     this.entries.delete(node);
   }
 
-  /** Число живых записей — для спек: выселение видно без доступа к внутренностям. */
+  /** The number of live entries — for specs: eviction is visible without access to the internals. */
   get size(): number {
     this.evictExpired();
     return this.entries.size;
   }
 
-  /** Выселить просроченное; вернуть «сейчас» по часам кэша или `null`, если часы не дали числа. */
+  /** Evict the expired; return "now" by the cache clock or `null` if the clock did not give a number. */
   private evictExpired(): number | null {
     const now = this.clock();
     if (!Number.isFinite(now)) {

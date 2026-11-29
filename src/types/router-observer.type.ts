@@ -3,15 +3,15 @@ import type { ProbeEvent } from './probe-event.type';
 import type { RouteDecision } from './route-decision.type';
 
 /**
- * Наблюдение для метрик и логов. Отказ наблюдателя маршрутизацию не роняет:
- * исключение хука, отказ `async`-хука и бросающий геттер свойства хука
- * проглатываются.
+ * Observation for metrics and logs. An observer refusal does not fail the routing:
+ * an exception of a hook, a refusal of an `async` hook and a throwing getter of a hook property
+ * are swallowed.
  */
 export interface RouterObserver {
   readonly routed?: ((decision: RouteDecision<unknown>) => void) | undefined;
   readonly probed?: ((event: ProbeEvent) => void) | undefined;
-  /** Позицию после записи определить не смогли — выдан токен «только мастер». */
+  /** The position after the write could not be determined — a "primary only" token is issued. */
   readonly tokenUnresolved?: ((event: { readonly error: Error }) => void) | undefined;
-  /** Итог `confirm` на соединении чтения (подтверждено или почему нет). */
+  /** The outcome of `confirm` on the read connection (confirmed or why not). */
   readonly confirmed?: ((event: ConfirmEvent) => void) | undefined;
 }

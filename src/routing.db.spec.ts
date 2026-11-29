@@ -21,10 +21,10 @@ import { TokenCodec } from './token-codec';
 import type { ReplicaRouterOptions } from './types/replica-router-options.type';
 
 /**
- * Цена и потолки маршрутизации на настоящей репликации: частота зондов при
- * отставании, объединение одновременных зондов, причина ухода на мастер для
- * свежего токена, потолок времени `route()`, срок жизни токена, который ни одна
- * реплика выполнить не может.
+ * The cost and the ceilings of routing on a real replication: the probe frequency under
+ * lag, merging of concurrent probes, the reason for going to the primary for
+ * a fresh token, the time ceiling of `route()`, the lifetime of a token that no
+ * replica can satisfy.
  */
 jest.setTimeout(60_000);
 
@@ -65,7 +65,7 @@ const makeRouter = (options: Partial<ReplicaRouterOptions<string>> = {}): Replic
   return router;
 };
 
-/** Запись и токен на соединении записи: COMMIT и позиция — одним вызовом. */
+/** A write and a token on the write connection: COMMIT and the position in one call. */
 const writeAndToken = async (router: ReplicaRouter<string>): Promise<{ id: number; token: string }> => {
   nextId += 1;
   const id = nextId;
@@ -104,13 +104,13 @@ afterEach(async () => {
   await Promise.all(pools.splice(0).map((created) => created.end()));
 });
 
-describe('частота зондов', () => {
+describe('the probe frequency', () => {
   it.each([
-    ['часы читателя совпадают с часами выдавшего', 0],
-    ['часы читателя на 5 с позади', -5_000],
-    ['часы читателя на 5 с впереди', 5_000],
+    ['the reader clock matches the issuer clock', 0],
+    ['the reader clock is 5 s behind', -5_000],
+    ['the reader clock is 5 s ahead', 5_000],
   ])(
-    'токен впереди отставших реплик: новый зонд узла не чаще minProbeIntervalMs при любом числе чтений (%s)',
+    'a token ahead of lagging replicas: a new probe of a node no more often than minProbeIntervalMs with any number of reads (%s)',
     async (_label, skew) => {
       await setApplyDelay(env.replica1, '1h');
       await setApplyDelay(env.replica2, '1h');
@@ -129,8 +129,8 @@ describe('частота зондов', () => {
       }
       expect(Object.fromEntries(limited.counts)).toEqual({ r1: 1, r2: 1, primary: 1 });
 
-      // Контроль: без потолка частоты каждое из тех же чтений зондирует обе реплики —
-      // ограничивает именно потолок, а не кэш.
+      // Control: without the frequency ceiling each of the same reads probes both replicas —
+      // it is exactly the ceiling that limits, not the cache.
       const unlimited = probeCounter();
       const control = makeRouter({
         minProbeIntervalMs: 0,
@@ -146,10 +146,10 @@ describe('частота зондов', () => {
   );
 
   it.each([
-    ['часы читателя совпадают с часами выдавшего', 0],
-    ['часы читателя на 5 с впереди', 5_000],
+    ['the reader clock matches the issuer clock', 0],
+    ['the reader clock is 5 s ahead', 5_000],
   ])(
-    'чтение сразу после СВОЕЙ записи: зонд, снятый до первой встречи с токеном, не используется даже в потолке частоты (%s)',
+    'a read right after ITS OWN write: a probe taken before the first encounter with the token is not used even within the frequency ceiling (%s)',
     async (_label, skew) => {
       await setApplyDelay(env.replica1, '1h');
       await setApplyDelay(env.replica2, '1h');
@@ -165,10 +165,10 @@ describe('частота зондов', () => {
         last = (await writeAndToken(writer)).token;
         expect((await reader.route(last)).role).toBe(NODE_ROLE.primary);
       }
-      // Каждый новый токен — свежий зонд каждой реплики на каждое чтение.
+      // Each new token — a fresh probe of each replica for each read.
       expect(counter.counts.get('r1')).toBe(10);
       expect(counter.counts.get('r2')).toBe(10);
-      // Тот же токен снова — зонды уже после первой встречи с ним: новых нет.
+      // The same token again — the probes are already after the first encounter with it: there are no new ones.
       for (let i = 0; i < 10; i += 1) {
         await reader.route(last);
       }
@@ -177,7 +177,7 @@ describe('частота зондов', () => {
     },
   );
 
-  it('часы сдвигаются самой работой (каждый вызов +1 с) и у писателя с читателем расходятся: потолок частоты держится, токен своей линии и «без позиции» не стареют', async () => {
+  it('the clocks are shifted by the work itself (each call +1 s) and diverge between the writer and the reader: the frequency ceiling holds, a token of its own timeline and "without a position" do not age', async () => {
     await setApplyDelay(env.replica1, '1h');
     await setApplyDelay(env.replica2, '1h');
     let writerWall = AT;
@@ -197,8 +197,8 @@ describe('частота зондов', () => {
       reasons.add((await reader.route(token)).reason);
       reasons.add((await reader.route(unresolved)).reason);
     }
-    // Часы читателя ушли на 171 с вперёд (вызов при создании — проверка часов — и на
-    // каждое чтение с позицией): возраст токена давно больше tokenTtlMs.
+    // The reader clock went 171 s ahead (a call at creation — the clock check — and on
+    // each read with a position): the token age is long past tokenTtlMs.
     expect(readerWall - AT).toBe(171_000);
     expect([...reasons].sort()).toEqual(
       [ROUTE_REASON.noReplicaEligible, ROUTE_REASON.tokenUnresolved].sort(),
@@ -208,7 +208,7 @@ describe('частота зондов', () => {
     expect(counter.counts.get('r2')).toBe(1);
   });
 
-  it('одновременные чтения ждут ОДИН зонд узла', async () => {
+  it('concurrent reads wait for ONE probe of a node', async () => {
     await setApplyDelay(env.replica1, '1h');
     await setApplyDelay(env.replica2, '1h');
     const counter = probeCounter();
@@ -223,17 +223,20 @@ describe('частота зондов', () => {
   });
 });
 
-describe('причина ухода на мастер', () => {
+describe('the reason for going to the primary', () => {
   it.each([
-    ['потолок частоты по умолчанию', {}],
-    ['мастер не перезондируется (потолок частоты больше спеки)', { minProbeIntervalMs: 600_000 }],
+    ['the default frequency ceiling', {}],
+    [
+      'the primary is not re-probed (the frequency ceiling is longer than the spec)',
+      { minProbeIntervalMs: 600_000 },
+    ],
   ])(
-    'свежий законный токен, реплики отстают, кэш мастера старше токена — no-replica-eligible, не «токен впереди мастера» (%s)',
+    'a fresh legitimate token, the replicas lag, the primary cache is older than the token — no-replica-eligible, not "the token is ahead of the primary" (%s)',
     async (_label, options) => {
       await setApplyDelay(env.replica1, '1h');
       await setApplyDelay(env.replica2, '1h');
       const router = makeRouter(options);
-      // Состояние мастера в кэше снято ДО записи (часы кэша стоят: оно не истекает).
+      // The primary state in the cache is taken BEFORE the write (the cache clock stands still: it does not expire).
       expect((await router.route()).role).toBe(NODE_ROLE.replica);
       const { token } = await writeAndToken(router);
 
@@ -247,8 +250,8 @@ describe('причина ухода на мастер', () => {
     },
   );
 
-  it('токен и правда впереди мастера, а в кэше — старое состояние мастера: свежий зонд подтверждает token-ahead-of-primary', async () => {
-    // Потолок частоты снят: свежий зонд мастера не зависит от того, сколько прошло с прошлого.
+  it('the token really is ahead of the primary, and the cache has an old primary state: a fresh probe confirms token-ahead-of-primary', async () => {
+    // The frequency ceiling is removed: a fresh primary probe does not depend on how much time passed since the previous one.
     const router = makeRouter({ wallClock: () => AT, minProbeIntervalMs: 0 });
     expect((await router.route()).role).toBe(NODE_ROLE.replica);
     const [row] = await adminQuery<{ id: string; lsn: string }>(
@@ -265,11 +268,11 @@ describe('причина ухода на мастер', () => {
   });
 });
 
-describe('память о позициях токенов', () => {
+describe('the memory of token positions', () => {
   /**
-   * `count` позиций позади мастера, но впереди реплик с задержкой применения:
-   * первый коммит после включения задержки реплики не применят, и позиции за его
-   * концом им недостижимы (прочие записи WAL они воспроизводят без задержки).
+   * `count` positions behind the primary, but ahead of replicas with an apply delay:
+   * the replicas will not apply the first commit after the delay is enabled, and positions after its
+   * end are unreachable for them (they replay other WAL records without a delay).
    */
   const positionsBehindPrimary = async (count: number): Promise<(offset: number) => string> => {
     await setApplyDelay(env.replica1, '1h');
@@ -279,7 +282,7 @@ describe('память о позициях токенов', () => {
       env.primary,
       'SELECT system_identifier::text AS id, pg_current_wal_insert_lsn()::text AS lsn FROM pg_control_system()',
     );
-    // Мастер уходит вперёд больше, чем на `count` байт: позиции токенов — позади него.
+    // The primary goes ahead by more than `count` bytes: the token positions are behind it.
     await adminQuery(
       env.primary,
       `SELECT pg_logical_emit_message(false, 'spec', repeat('x', ${count + 4_096}))`,
@@ -290,7 +293,7 @@ describe('память о позициях токенов', () => {
       codec.encode({ systemId: row?.id ?? '', timeline: 1, lsn: base + BigInt(offset % count) }, AT + offset);
   };
 
-  it('2000 разных токенов на 100 позиций по кругу, дважды: по зонду реплики на позицию, а не на чтение', async () => {
+  it('2000 different tokens over 100 positions round-robin, twice: one replica probe per position, not per read', async () => {
     const tokenAt = await positionsBehindPrimary(100);
     const counter = probeCounter();
     const router = makeRouter({
@@ -303,14 +306,14 @@ describe('память о позициях токенов', () => {
       reasons.add((await router.route(tokenAt(i % 2_000))).reason);
     }
     expect([...reasons]).toEqual([ROUTE_REASON.noReplicaEligible]);
-    // Каждая новая позиция — свежий зонд каждой реплики (снятый раньше о ней ничего
-    // не говорит); повторная встреча — кэш. Ключ по строке токена (2000 > памяти)
-    // давал бы зонд на каждое чтение.
+    // Each new position — a fresh probe of each replica (one taken earlier says nothing
+    // about it); a repeated encounter — the cache. A key by the token string (2000 > the memory)
+    // would give a probe on each read.
     expect(counter.counts.get('r1')).toBe(100);
     expect(counter.counts.get('r2')).toBe(100);
   });
 
-  it('LRU: горячая позиция при потоке новых больше POSITION_MEMORY не стоит зондов (вытесненная — один лишний)', async () => {
+  it('LRU: a hot position under a stream of new ones larger than POSITION_MEMORY costs no probes (an evicted one — one extra)', async () => {
     const tokenAt = await positionsBehindPrimary(REPLICA_SYNC_DEFAULTS.POSITION_MEMORY * 2 + 2);
     const counter = probeCounter();
     const router = makeRouter({
@@ -331,15 +334,15 @@ describe('память о позициях токенов', () => {
     }
     expect(hotProbes).toEqual(Array.from({ length: hotProbes.length }, () => 0));
     expect(hotProbes.length).toBe(20);
-    // Контроль: новая позиция по-прежнему стоит свежего зонда — память не «всё помнит».
+    // Control: a new position still costs a fresh probe — the memory does not "remember everything".
     const before = counter.counts.get('r1') ?? 0;
     await router.route(tokenAt(REPLICA_SYNC_DEFAULTS.POSITION_MEMORY * 2 + 1));
     expect((counter.counts.get('r1') ?? 0) - before).toBe(1);
   });
 });
 
-describe('часы кэша', () => {
-  it('часы по умолчанию (performance.now): кэш живёт stateTtlMs и истекает — следующий route() зондирует снова', async () => {
+describe('the cache clock', () => {
+  it('the default clock (performance.now): the cache lives stateTtlMs and expires — the next route() probes again', async () => {
     const counter = probeCounter();
     const router = new ReplicaRouter<string>({
       primary: { name: 'primary', connection: APP.primary, target: 'primary' },
@@ -360,7 +363,7 @@ describe('часы кэша', () => {
     expect(Object.fromEntries(counter.counts)).toEqual({ primary: 2, r1: 2, r2: 2 });
   });
 
-  it('часы кэша шагнули назад на час: пауза реплики замечена, а не скрыта вечным кэшем', async () => {
+  it('the cache clock stepped back by an hour: the replica pause is noticed, not hidden by an eternal cache', async () => {
     let back = 0;
     let clockNow = 1_000_000_000;
     const router = makeRouter({
@@ -381,8 +384,8 @@ describe('часы кэша', () => {
   });
 });
 
-describe('потолок времени route()', () => {
-  it('медленная реплика и замёрзший мастер: route() укладывается в waitForCatchUpMs + probeTimeoutMs', async () => {
+describe('the time ceiling of route()', () => {
+  it('a slow replica and a frozen primary: route() fits into waitForCatchUpMs + probeTimeoutMs', async () => {
     const WAIT = 500;
     const PROBE = 1_000;
     await setApplyDelay(env.replica1, '1h');
@@ -403,7 +406,7 @@ describe('потолок времени route()', () => {
       waitForCatchUpMs: WAIT,
       probeTimeoutMs: PROBE,
     });
-    // Соединения зондов установлены до сбоя.
+    // The probe connections are established before the failure.
     await router.route();
     const { token } = await writeAndToken(router);
     now += 10_000;
@@ -415,15 +418,15 @@ describe('потолок времени route()', () => {
     const elapsed = performance.now() - started;
 
     expect(decision.role).toBe(NODE_ROLE.primary);
-    // Зонд реплики ≈ 900 мс (450 мс в каждую сторону) — в потолке зонда, но опрос,
-    // начатый в ожидании, кончился бы через 1.8 с после начала. Запас 200 мс — на
-    // занятую машину; без потолка выходило ≈ 2800 мс (опрос после конца ожидания и
-    // зонд замёрзшего мастера сверх него).
+    // A replica probe ≈ 900 ms (450 ms each way) — within the probe ceiling, but a poll
+    // started during the wait would end 1.8 s after the start. A 200 ms margin is for
+    // a busy machine; without a ceiling it came out ≈ 2800 ms (a poll after the end of the wait and
+    // a probe of the frozen primary on top of it).
     expect(elapsed).toBeLessThan(WAIT + PROBE + 200);
   });
 });
 
-describe('срок жизни токена, который после failover ни одна реплика выполнить не может', () => {
+describe('the lifetime of a token that after a failover no replica can satisfy', () => {
   const systemId = async (): Promise<string> => {
     const [row] = await adminQuery<{ id: string }>(
       env.primary,
@@ -432,10 +435,10 @@ describe('срок жизни токена, который после failover �
     return row?.id ?? '';
   };
 
-  it('«другая линия времени», «другой кластер», «впереди мастера» держат мастер tokenTtlMs, потом — чтение как без токена', async () => {
+  it('"another timeline", "another cluster", "ahead of the primary" hold the primary for tokenTtlMs, then a read as without a token', async () => {
     let wall = AT;
-    // Потолок частоты снят: «впереди мастера» называется по свежему зонду мастера, а не по
-    // состоянию, снятому соседним чтением миллисекунду назад.
+    // The frequency ceiling is removed: "ahead of the primary" is named by a fresh primary probe, not by
+    // a state taken by a neighbouring read a millisecond ago.
     const router = makeRouter({ wallClock: () => wall, tokenTtlMs: 60_000, minProbeIntervalMs: 0 });
     const codec = new TokenCodec([SPEC_SECRET]);
     const id = await systemId();
@@ -468,7 +471,7 @@ describe('срок жизни токена, который после failover �
     expect(router.stats().expiredTokens).toBe(3);
   });
 
-  it('просроченный токен «впереди мастера» истекает и под потолком частоты: один зонд мастера после первой встречи, дальше — кэш', async () => {
+  it('an expired token "ahead of the primary" expires under the frequency ceiling too: one primary probe after the first encounter, then the cache', async () => {
     let wall = AT;
     const counter = probeCounter();
     const router = makeRouter({
@@ -476,8 +479,8 @@ describe('срок жизни токена, который после failover �
       minProbeIntervalMs: 600_000,
       observer: { probed: counter.probed },
     });
-    // Состояние мастера в кэше (часы кэша стоят) снято ДО первой встречи с токеном:
-    // «впереди» по нему не доказано — нужен зонд, начатый после.
+    // The primary state in the cache (the cache clock stands still) was taken BEFORE the first encounter with the token:
+    // "ahead" is not proven by it — a probe started after it is needed.
     expect((await router.route()).role).toBe(NODE_ROLE.replica);
     expect(counter.counts.get('primary')).toBe(1);
     const [row] = await adminQuery<{ lsn: string }>(
@@ -500,14 +503,14 @@ describe('срок жизни токена, который после failover �
     expect(counter.counts.get('primary')).toBe(2);
   });
 
-  it('токен «без позиции» не стареет: мастер и через сколько угодно, даже если реплика в потолке отставания', async () => {
+  it('a token "without a position" does not age: the primary however long after, even if the replica is within the lag ceiling', async () => {
     await setApplyDelay(env.replica1, '1h');
     await setApplyDelay(env.replica2, '1h');
     let wall = AT;
     const router = makeRouter({ wallClock: () => wall, tokenTtlMs: 60_000 });
     const unresolved = await router.issueToken(pool(APP.r1));
     expect(new TokenCodec([SPEC_SECRET]).decode(unresolved)).toEqual({ kind: 'unresolved', issuedAt: AT });
-    // Запись, которой нет на репликах (задержка применения), — отставание меньше потолка.
+    // A write that is not on the replicas (an apply delay) — the lag is smaller than the ceiling.
     await writeAndToken(router);
     expect((await router.route()).role).toBe(NODE_ROLE.replica);
     for (const age of [60_001, 3_600_000]) {
@@ -520,7 +523,7 @@ describe('срок жизни токена, который после failover �
     expect(router.stats().expiredTokens).toBe(0);
   });
 
-  it('просроченный токен своей линии времени по-прежнему проверяется по позиции, а не по отставанию', async () => {
+  it('an expired token of its own timeline is still checked by position, not by lag', async () => {
     let wall = AT;
     const router = makeRouter({ wallClock: () => wall, tokenTtlMs: 1_000 });
     await setApplyDelay(env.replica1, '1h');
@@ -528,8 +531,8 @@ describe('срок жизни токена, который после failover �
     const { token } = await writeAndToken(router);
     wall = AT + 600_000;
 
-    // Реплики не воспроизвели запись токена: без токена они годились бы (отставание
-    // меньше потолка), с токеном — нет, сколько бы ему ни было.
+    // The replicas did not replay the token write: without a token they would fit (the lag
+    // is smaller than the ceiling), with a token they would not, however old it is.
     const decision = await router.route(token);
     expect(decision.role).toBe(NODE_ROLE.primary);
     expect(decision.reason).toBe(ROUTE_REASON.noReplicaEligible);

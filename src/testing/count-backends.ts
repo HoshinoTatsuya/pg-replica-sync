@@ -1,6 +1,6 @@
 import { adminQuery } from './admin-query';
 
-/** Сколько соединений с этим `application_name` открыто на узле (суперпользователь видит все). */
+/** How many connections with this `application_name` are open on the node (a superuser sees all). */
 export async function countBackends(url: string, applicationName: string): Promise<number> {
   const [row] = await adminQuery<{ count: number }>(
     url,

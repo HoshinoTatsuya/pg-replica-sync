@@ -1,7 +1,7 @@
 import type { ExclusionReason } from './exclusion-reason.type';
 import type { ReplicaNode } from './replica-node.type';
 
-/** Реплика, рассмотренная для чтения: `reason === null` — подходит. */
+/** A replica considered for a read: `reason === null` means it fits. */
 export interface Evaluated<TTarget> {
   readonly node: string;
   readonly replica: ReplicaNode<TTarget>;

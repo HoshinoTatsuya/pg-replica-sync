@@ -11,97 +11,97 @@ import type { DecodedToken } from './types/decoded-token.type';
 import type { WalPosition } from './types/wal-position.type';
 
 /**
- * Токен позиции WAL для передачи клиенту (заголовок, cookie, контекст):
- * подписан HMAC-SHA256, поэтому подделанная или испорченная позиция
- * не принимается. Всё, что не разобралось, — `invalid`, и маршрутизатор
- * читает с мастера: неразборчивый токен не роняет запрос и не уводит его на
- * реплику. Токен не шифруется — позиция WAL не секрет, но и не данные клиента.
+ * A WAL position token for handing to a client (a header, a cookie, a context):
+ * it is signed with HMAC-SHA256, so a forged or corrupted position
+ * is not accepted. Everything that did not parse is `invalid`, and the router
+ * reads from the primary: an illegible token does not fail the request and does not send it to a
+ * replica. The token is not encrypted — a WAL position is not a secret, but it is not client data either.
  *
- * Токен несёт момент выдачи (мс эпохи Unix, часы выдавшего процесса): по нему
- * маршрутизатор ограничивает, сколько токен, который ни одна реплика выполнить
- * не может (без позиции, с другой линии времени), держит клиента на мастере.
+ * The token carries the issue moment (Unix epoch ms, the clock of the issuing process): by it
+ * the router limits how long a token that no replica can satisfy
+ * (without a position, from another timeline) holds the client on the primary.
  */
 export class TokenCodec {
   private readonly keys: readonly Buffer[];
 
   constructor(secrets: readonly (string | Uint8Array)[]) {
     if (!Array.isArray(secrets) || secrets.length === 0) {
-      throw new InvalidReplicaSyncOptionsError('secrets: нужен хотя бы один ключ подписи токена');
+      throw new InvalidReplicaSyncOptionsError('secrets: at least one token signing key is required');
     }
     this.keys = secrets.map((secret: unknown, index) => {
       if (typeof secret !== 'string' && !(secret instanceof Uint8Array)) {
         throw new InvalidReplicaSyncOptionsError(
-          `secrets[${index}]: ожидается строка или Uint8Array, получено ${secret === null ? 'null' : typeof secret}`,
+          `secrets[${index}]: a string or a Uint8Array is expected, got ${secret === null ? 'null' : typeof secret}`,
         );
       }
       const key = Buffer.from(secret);
       if (key.length < TOKEN_FORMAT.MIN_SECRET_BYTES) {
         throw new InvalidReplicaSyncOptionsError(
-          `secrets[${index}]: ключ короче ${TOKEN_FORMAT.MIN_SECRET_BYTES} байт (${key.length})`,
+          `secrets[${index}]: the key is shorter than ${TOKEN_FORMAT.MIN_SECRET_BYTES} bytes (${key.length})`,
         );
       }
-      // Ключ — повторение куска, почти-повтор или горсть разных байтов — не ключ:
-      // его подбирают перебором. Словарный ключ отсюда не обнаружить (secretWeakness).
+      // A key that is a repetition of a piece, a near-repeat or a handful of distinct bytes is not a key:
+      // it is found by brute force. A dictionary key cannot be detected from here (secretWeakness).
       const weakness = secretWeakness(key);
       if (weakness !== null) {
-        throw new InvalidReplicaSyncOptionsError(`secrets[${index}]: ${weakness} — не ключ`);
+        throw new InvalidReplicaSyncOptionsError(`secrets[${index}]: ${weakness} — not a key`);
       }
       return key;
     });
   }
 
   /**
-   * Позиция → токен; `null` — токен «позиция неизвестна»: такой клиент читает с
-   * мастера. `issuedAt` — момент выдачи, целые мс эпохи Unix.
+   * Position → token; `null` gives a "position unknown" token: such a client reads from
+   * the primary. `issuedAt` is the issue moment, whole Unix epoch ms.
    */
   encode(position: WalPosition | null, issuedAt: number): string {
     if (!Number.isSafeInteger(issuedAt) || issuedAt < 0) {
-      throw new RangeError(`момент выдачи не целое неотрицательное число мс: ${issuedAt}`);
+      throw new RangeError(`the issue moment is not a non-negative integer of ms: ${issuedAt}`);
     }
     let payload = `${TOKEN_FORMAT.UNRESOLVED_TAG}:${issuedAt}`;
     if (position !== null) {
       if (!WAL_FORMAT.SYSTEM_ID.test(position.systemId)) {
-        throw new RangeError(`systemId не число: ${JSON.stringify(position.systemId)}`);
+        throw new RangeError(`systemId is not a number: ${JSON.stringify(position.systemId)}`);
       }
       if (
         !Number.isInteger(position.timeline) ||
         position.timeline < 1 ||
         position.timeline > WAL_FORMAT.MAX_TIMELINE
       ) {
-        throw new RangeError(`линия времени вне 1..2³²−1: ${position.timeline}`);
+        throw new RangeError(`the timeline is outside 1..2³²−1: ${position.timeline}`);
       }
       payload = `${TOKEN_FORMAT.POSITION_TAG}:${position.systemId}:${position.timeline}:${formatLsn(position.lsn)}:${issuedAt}`;
     }
     const body = Buffer.from(payload, 'utf8').toString('base64url');
     const [signing] = this.keys;
     if (signing === undefined) {
-      throw new InvalidReplicaSyncOptionsError('secrets: нет ключа подписи');
+      throw new InvalidReplicaSyncOptionsError('secrets: no signing key');
     }
     return `${TOKEN_FORMAT.VERSION}.${body}.${this.sign(signing, body).toString('base64url')}`;
   }
 
   decode(token: string): DecodedToken {
     if (token.length > TOKEN_FORMAT.MAX_LENGTH) {
-      return TokenCodec.invalid(`длиннее ${TOKEN_FORMAT.MAX_LENGTH} символов`);
+      return TokenCodec.invalid(`longer than ${TOKEN_FORMAT.MAX_LENGTH} characters`);
     }
     const parts = token.split('.');
     const [version, body, signature] = parts;
     if (parts.length !== 3 || version === undefined || body === undefined || signature === undefined) {
-      return TokenCodec.invalid('не три части через точку');
+      return TokenCodec.invalid('not three parts separated by dots');
     }
     if (version !== TOKEN_FORMAT.VERSION) {
-      return TokenCodec.invalid(`версия ${JSON.stringify(version.slice(0, 8))}`);
+      return TokenCodec.invalid(`version ${JSON.stringify(version.slice(0, 8))}`);
     }
     const mac = decodeCanonicalBase64Url(signature);
     if (mac === null || mac.length !== TOKEN_FORMAT.MAC_BYTES) {
-      return TokenCodec.invalid('подпись не в форме');
+      return TokenCodec.invalid('the signature is not in the form');
     }
     if (!this.keys.some((key) => timingSafeEqual(this.sign(key, body), mac))) {
-      return TokenCodec.invalid('подпись не сходится');
+      return TokenCodec.invalid('the signature does not match');
     }
     const payloadBytes = decodeCanonicalBase64Url(body);
     if (payloadBytes === null) {
-      return TokenCodec.invalid('нагрузка не в форме');
+      return TokenCodec.invalid('the payload is not in the form');
     }
     return this.parsePayload(payloadBytes.toString('utf8'));
   }
@@ -128,7 +128,7 @@ export class TokenCodec {
       const issuedAt = TokenCodec.issuedAtOf(fields[1]);
       return fields.length === 2 && issuedAt !== null
         ? { kind: 'unresolved', issuedAt }
-        : TokenCodec.invalid('нагрузка не разбирается');
+        : TokenCodec.invalid('the payload does not parse');
     }
     const [tag, systemId, timelineText, lsnText, issuedAtText] = fields;
     if (
@@ -137,15 +137,15 @@ export class TokenCodec {
       systemId === undefined ||
       !WAL_FORMAT.SYSTEM_ID.test(systemId)
     ) {
-      return TokenCodec.invalid('нагрузка не разбирается');
+      return TokenCodec.invalid('the payload does not parse');
     }
     const timeline = Number(timelineText);
     if (!WAL_FORMAT.TIMELINE_TEXT.test(timelineText ?? '') || timeline > WAL_FORMAT.MAX_TIMELINE) {
-      return TokenCodec.invalid('линия времени не разбирается');
+      return TokenCodec.invalid('the timeline does not parse');
     }
     const issuedAt = TokenCodec.issuedAtOf(issuedAtText);
     if (issuedAt === null) {
-      return TokenCodec.invalid('момент выдачи не разбирается');
+      return TokenCodec.invalid('the issue moment does not parse');
     }
     try {
       return {
@@ -154,7 +154,7 @@ export class TokenCodec {
         issuedAt,
       };
     } catch {
-      return TokenCodec.invalid('позиция не разбирается');
+      return TokenCodec.invalid('the position does not parse');
     }
   }
 }

@@ -1,29 +1,29 @@
 import { deepFreeze } from '../deep-freeze';
 
 /**
- * Почему реплика не подошла для этого чтения. Любое «не смогли определить»
- * — отдельное значение и исключение, а не «подошла».
+ * Why a replica did not fit this read. Every "could not determine"
+ * is a separate value and an exclusion, not "fits".
  */
 export const EXCLUSION_REASON = {
-  /** Зонд не ответил: отказ соединения, ошибка или потолок времени. */
+  /** The probe did not answer: a connection refusal, an error or the time ceiling. */
   unavailable: 'unavailable',
-  /** `pg_is_in_recovery() = false`: узел стал мастером. */
+  /** `pg_is_in_recovery() = false`: the node became the primary. */
   promoted: 'promoted',
-  /** Воспроизведение WAL на паузе (`pg_wal_replay_pause`). */
+  /** WAL replay is paused (`pg_wal_replay_pause`). */
   paused: 'paused',
-  /** Роль зонда не видит `pg_stat_wal_receiver` (нужен pg_read_all_stats / pg_monitor). */
+  /** The probe role does not see `pg_stat_wal_receiver` (pg_read_all_stats / pg_monitor is needed). */
   noStatsPrivilege: 'no-stats-privilege',
-  /** Линию времени определить не смогли (приёмник WAL не работает). */
+  /** The timeline could not be determined (the WAL receiver does not work). */
   timelineUnknown: 'timeline-unknown',
-  /** Линия времени реплики не та, что у токена (или у мастера). */
+  /** The replica timeline is not the one of the token (or of the primary). */
   timelineMismatch: 'timeline-mismatch',
-  /** Реплика из другого кластера (system identifier). */
+  /** A replica from another cluster (system identifier). */
   otherCluster: 'other-cluster',
-  /** Состояние пришло, но не разбирается (позиция WAL пуста или не в форме `X/Y`). */
+  /** The state came but does not parse (the WAL position is empty or not in the `X/Y` form). */
   stateUnknown: 'state-unknown',
-  /** Позиция воспроизведения меньше позиции токена. */
+  /** The replay position is smaller than the token position. */
   behind: 'behind',
-  /** Без токена: отставание больше потолка. */
+  /** Without a token: the lag is above the ceiling. */
   lagExceeded: 'lag-exceeded',
 } as const;
 deepFreeze(EXCLUSION_REASON);

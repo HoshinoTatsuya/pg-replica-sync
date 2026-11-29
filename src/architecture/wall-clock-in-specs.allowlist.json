@@ -1,6 +1,6 @@
 {
   "src/routing.db.spec.ts": {
     "count": 1,
-    "reason": "Обещание README «route() не дольше waitForCatchUpMs + probeTimeoutMs» — граница по времени, её нечем проверить, кроме часов. Запас 200 мс на занятую машину; без потолка выходило ≈ 2800 мс при границе 1500."
+    "reason": "The README promise \"route() takes no longer than waitForCatchUpMs + probeTimeoutMs\" is a bound in time, there is nothing to check it with but the clock. A 200 ms margin for a busy machine; without a ceiling it came out ≈ 2800 ms with a bound of 1500."
   }
 }

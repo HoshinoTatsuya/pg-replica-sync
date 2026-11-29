@@ -31,8 +31,8 @@ const lag = (primaryInsert: string, maxLagBytes: bigint): ReplicaRequirement => 
   maxLagBytes,
 });
 
-describe('подходит ли реплика', () => {
-  it('догнала позицию токена на границе 32 бит: 10/0 ≥ 9/FFFFFFFF и ≥ 10/0, но < 10/1', () => {
+describe('whether a replica fits', () => {
+  it('caught up with the token position at the 32-bit boundary: 10/0 ≥ 9/FFFFFFFF and ≥ 10/0, but < 10/1', () => {
     expect(evaluateReplica(ok(), token('9/FFFFFFFF'))).toBeNull();
     expect(evaluateReplica(ok(), token('10/0'))).toBeNull();
     expect(evaluateReplica(ok(), token('10/1'))).toBe(EXCLUSION_REASON.behind);
@@ -42,14 +42,14 @@ describe('подходит ли реплика', () => {
     expect(evaluateReplica(ok({ replayLsn: parseLsn('9/0') }), token('10/0'))).toBe(EXCLUSION_REASON.behind);
   });
 
-  it('без токена: отставание от позиции вставки мастера — в потолке включительно', () => {
+  it('without a token: the lag behind the primary insert position is within the ceiling inclusive', () => {
     expect(evaluateReplica(ok(), lag('10/100', 256n))).toBeNull();
     expect(evaluateReplica(ok(), lag('10/101', 256n))).toBe(EXCLUSION_REASON.lagExceeded);
     expect(evaluateReplica(ok(), lag('11/0', 256n))).toBe(EXCLUSION_REASON.lagExceeded);
     expect(evaluateReplica(ok(), lag('F/0', 0n))).toBeNull();
   });
 
-  it('«не смогли определить» любое поле — исключение, а не допуск', () => {
+  it('"could not determine" for any field is an exclusion, not an admission', () => {
     expect(evaluateReplica({ ok: false, error: new Error('x') }, token('0/0'))).toBe(
       EXCLUSION_REASON.unavailable,
     );
@@ -64,7 +64,7 @@ describe('подходит ли реплика', () => {
     );
   });
 
-  it('стала мастером, на паузе, другая линия времени, другой кластер — исключение при любой позиции', () => {
+  it('became the primary, paused, another timeline, another cluster — an exclusion at any position', () => {
     expect(evaluateReplica(ok({ inRecovery: false }), token('0/0'))).toBe(EXCLUSION_REASON.promoted);
     expect(evaluateReplica(ok({ paused: true }), token('0/0'))).toBe(EXCLUSION_REASON.paused);
     expect(evaluateReplica(ok(), token('0/0', 2))).toBe(EXCLUSION_REASON.timelineMismatch);

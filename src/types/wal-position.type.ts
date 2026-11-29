@@ -1,12 +1,12 @@
 /**
- * Позиция в WAL конкретного кластера на конкретной линии времени. Одна позиция
- * без линии времени после failover ничего не значит: на новой линии те же
- * номера означают другие записи.
+ * A WAL position of a specific cluster on a specific timeline. One position
+ * without a timeline means nothing after a failover: on a new timeline the same
+ * numbers mean other records.
  */
 export interface WalPosition {
-  /** `pg_control_system().system_identifier` — общий у мастера и его реплик. */
+  /** `pg_control_system().system_identifier` — shared by the primary and its replicas. */
   readonly systemId: string;
   readonly timeline: number;
-  /** 64-битная позиция (`X/Y` → X·2³² + Y). */
+  /** A 64-bit position (`X/Y` → X·2³² + Y). */
   readonly lsn: bigint;
 }

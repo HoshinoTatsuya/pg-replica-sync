@@ -1,8 +1,8 @@
 import type { WalPosition } from './wal-position.type';
 
 /**
- * Итог разбора токена: позиция, «выдан без позиции» или отказ разбора.
- * `issuedAt` — момент выдачи, мс эпохи Unix по часам выдавшего процесса.
+ * The outcome of parsing a token: a position, "issued without a position" or a parse refusal.
+ * `issuedAt` is the issue moment, Unix epoch ms by the clock of the issuing process.
  */
 export type DecodedToken =
   | { readonly kind: 'position'; readonly position: WalPosition; readonly issuedAt: number }

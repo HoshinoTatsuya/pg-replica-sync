@@ -1,6 +1,6 @@
 import type { WalLayout } from './types/wal-layout.type';
 
-/** `[max_data_alignment, wal_block_size, bytes_per_wal_segment]` из зонда → раскладка или null, если не в форме. */
+/** `[max_data_alignment, wal_block_size, bytes_per_wal_segment]` from a probe → a layout, or null if it is not in the form. */
 export function walLayoutOf(raw: unknown): WalLayout | null {
   if (!Array.isArray(raw) || raw.length !== 3) {
     return null;

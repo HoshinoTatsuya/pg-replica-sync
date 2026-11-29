@@ -18,12 +18,12 @@ import { TokenCodec } from './token-codec';
 import type { ReplicaRouterOptions } from './types/replica-router-options.type';
 
 /**
- * Истечение токена — только по ДОКАЗАННОЙ невыполнимости. Законный свежий
- * токен своей линии не истекает ни при сдвиге часов читателя, ни при малом
- * `tokenTtlMs`, ни при кэше мастера, снятом ДО записи (читатель прогрет
- * чтением без токена) — иначе чтение уходило бы как без токена на реплику с
- * задержкой применения, где записи нет. Двойник: токен и правда впереди
- * мастера — истекает, и по зонду мастера, начатому после первой встречи с ним.
+ * Token expiry — only by a PROVEN unsatisfiability. A legitimate fresh
+ * token of its own timeline does not expire either with a shift of the reader clock, or with a small
+ * `tokenTtlMs`, or with a primary cache taken BEFORE the write (the reader is warmed up
+ * by a read without a token) — otherwise the read would go as without a token to a replica with
+ * an apply delay, where there is no write. A twin: the token really is ahead of the
+ * primary — it expires, and by a primary probe started after the first encounter with it.
  */
 jest.setTimeout(90_000);
 
@@ -33,7 +33,7 @@ const APP = {
   r1: asRole(env.replica1, 'app'),
   r2: asRole(env.replica2, 'app'),
 };
-/** Узел решения → адрес суперпользователя: видна ли запись там, куда ушло чтение. */
+/** The decision node → the superuser address: whether the write is visible where the read went. */
 const ADMIN_URL: Readonly<Record<string, string>> = {
   primary: env.primary,
   r1: env.replica1,
@@ -89,7 +89,7 @@ const writeAndToken = async (
 const visibleOn = async (node: string, id: number): Promise<boolean> => {
   const url = ADMIN_URL[node];
   if (url === undefined) {
-    throw new Error(`неизвестный узел ${node}`);
+    throw new Error(`unknown node ${node}`);
   }
   return (await adminQuery(url, `SELECT 1 FROM ${table} WHERE id = ${id}`)).length === 1;
 };
@@ -110,8 +110,8 @@ beforeAll(async () => {
 });
 
 beforeEach(async () => {
-  // Реплики принимают WAL, но применяют коммиты через час: отставание в байтах —
-  // в потолке, и чтение без токена на них годится, а записи там нет.
+  // The replicas receive WAL but apply commits after an hour: the lag in bytes is
+  // within the ceiling, and a read without a token fits them, but the write is not there.
   await setApplyDelay(env.replica1, '1h');
   await setApplyDelay(env.replica2, '1h');
 });
@@ -128,30 +128,30 @@ afterEach(async () => {
   await waitForReplicas(env.primary, [env.replica1, env.replica2]);
 });
 
-describe('законный свежий токен не истекает по кэшу мастера, снятому до записи', () => {
+describe('a legitimate fresh token does not expire by a primary cache taken before the write', () => {
   it.each<[string, Partial<ReplicaRouterOptions<string>>, number]>([
-    ['часы совпадают, умолчания (контроль)', {}, 0],
-    ['часы читателя на 120 с впереди, умолчания', { wallClock: () => Date.now() + SKEW_MS }, 0],
-    ['часы читателя на 120 с позади, умолчания', { wallClock: () => Date.now() - SKEW_MS }, 0],
+    ['the clocks match, the defaults (control)', {}, 0],
+    ['the reader clock is 120 s ahead, the defaults', { wallClock: () => Date.now() + SKEW_MS }, 0],
+    ['the reader clock is 120 s behind, the defaults', { wallClock: () => Date.now() - SKEW_MS }, 0],
     [
-      'часы читателя на 120 с впереди, minProbeIntervalMs 1000',
+      'the reader clock is 120 s ahead, minProbeIntervalMs 1000',
       { wallClock: () => Date.now() + SKEW_MS, minProbeIntervalMs: 1_000 },
       0,
     ],
     [
-      'часы читателя на 120 с впереди, кэш мастера не стареет и не перезондируется',
+      'the reader clock is 120 s ahead, the primary cache does not age and is not re-probed',
       { wallClock: () => Date.now() + SKEW_MS, minProbeIntervalMs: 600_000, clock: () => now },
       0,
     ],
     ['tokenTtlMs 1', { tokenTtlMs: 1 }, 0],
     ['tokenTtlMs 1, minProbeIntervalMs 1000', { tokenTtlMs: 1, minProbeIntervalMs: 1_000 }, 0],
     [
-      'tokenTtlMs 200, stateTtlMs 1000, minProbeIntervalMs 1000, чтение через 250 мс',
+      'tokenTtlMs 200, stateTtlMs 1000, minProbeIntervalMs 1000, a read after 250 ms',
       { tokenTtlMs: 200, stateTtlMs: 1_000, minProbeIntervalMs: 1_000 },
       250,
     ],
   ])(
-    '%s: каждое чтение — мастер, запись видна там, ни одного истечения',
+    '%s: each read goes to the primary, the write is visible there, not a single expiry',
     async (_label, options, pauseMs) => {
       const issuer = makeRouter({ replicas: [] });
       const via = writer();
@@ -159,7 +159,7 @@ describe('законный свежий токен не истекает по к
       const decisions: string[] = [];
       const invisible: number[] = [];
       for (let i = 0; i < ROUNDS; i += 1) {
-        // Чтение без токена соседнего запроса: состояние мастера в кэше — ДО записи.
+        // A read without a token of a neighbouring request: the primary state in the cache is from BEFORE the write.
         expect((await reader.route()).role).toBe(NODE_ROLE.replica);
         const { id, token } = await writeAndToken(issuer, via);
         if (pauseMs > 0) {
@@ -177,7 +177,7 @@ describe('законный свежий токен не истекает по к
     },
   );
 
-  it('зонд мастера, начатый до записи и ещё идущий, не доказывает «впереди мастера»: его дожидаются и зондируют снова', async () => {
+  it('a primary probe started before the write and still running does not prove "ahead of the primary": it is waited for and the primary is probed again', async () => {
     const primary = new URL(env.primary);
     const proxy = await FaultProxy.start({ host: primary.hostname, port: Number(primary.port) });
     proxies.push(proxy);
@@ -199,12 +199,12 @@ describe('законный свежий токен не истекает по к
         },
       },
     });
-    // Соединения зондов установлены; дальше каждый кусок к мастеру идёт 150 мс.
+    // The probe connections are established; after that each chunk to the primary takes 150 ms.
     expect((await reader.route()).role).toBe(NODE_ROLE.replica);
     proxy.latency(150);
     now += 10_000;
     const warm = reader.route();
-    // Зонд мастера соседнего чтения ушёл ДО записи и ещё идёт.
+    // The primary probe of a neighbouring read left BEFORE the write and is still running.
     await sleep(20);
     const { id, token } = await writeAndToken(issuer, via);
     const decision = await reader.route(token);
@@ -212,13 +212,13 @@ describe('законный свежий токен не истекает по к
     expect(decision).toMatchObject({ role: NODE_ROLE.primary, reason: ROUTE_REASON.noReplicaEligible });
     expect(await visibleOn(decision.node, id)).toBe(true);
     expect(reader.stats().expiredTokens).toBe(0);
-    // Первый (прогрев) + идущий до записи + свежий после первой встречи с позицией.
+    // The first one (the warm-up) + the one running before the write + a fresh one after the first encounter with the position.
     expect(probedPrimary.length).toBe(3);
   });
 });
 
-describe('двойник: токен и правда впереди мастера — истекает', () => {
-  it('часы читателя на 120 с впереди, кэш мастера снят раньше: истекает по свежему зонду мастера, одному на позицию', async () => {
+describe('a twin: the token really is ahead of the primary — it expires', () => {
+  it('the reader clock is 120 s ahead, the primary cache was taken earlier: it expires by a fresh primary probe, one per position', async () => {
     const probedPrimary: number[] = [];
     const reader = makeRouter({
       wallClock: () => Date.now() + SKEW_MS,
@@ -243,11 +243,11 @@ describe('двойник: токен и правда впереди мастер
       Array.from({ length: 20 }, () => ROUTE_REASON.replicaWithinLag),
     );
     expect(reader.stats().expiredTokens).toBe(20);
-    // Кэш мастера снят до первой встречи с позицией — один свежий зонд, дальше кэш.
+    // The primary cache was taken before the first encounter with the position — one fresh probe, then the cache.
     expect(probedPrimary.length).toBe(2);
   });
 
-  it('зонд мастера, начатый до первой встречи и ещё идущий: дождались — и истечение тем же чтением, по следующему зонду', async () => {
+  it('a primary probe started before the first encounter and still running: waited for — and the expiry by the same read, by the next probe', async () => {
     const primary = new URL(env.primary);
     const proxy = await FaultProxy.start({ host: primary.hostname, port: Number(primary.port) });
     proxies.push(proxy);
@@ -271,7 +271,7 @@ describe('двойник: токен и правда впереди мастер
     expect(reader.stats().expiredTokens).toBe(1);
   });
 
-  it('другая линия времени, просрочен, кэш мастера снят до первой встречи и «не впереди»: доказательство добывается зондом — истекает тем же чтением', async () => {
+  it('another timeline, expired, the primary cache was taken before the first encounter and is "not ahead": the proof is obtained by a probe — it expires by the same read', async () => {
     const probedPrimary: number[] = [];
     const reader = makeRouter({
       minProbeIntervalMs: 600_000,
@@ -289,7 +289,7 @@ describe('двойник: токен и правда впереди мастер
       env.primary,
       'SELECT system_identifier::text AS id FROM pg_control_system()',
     );
-    // Позиция 0 — «позади» любого состояния мастера: кэш сам по себе зонда не просит.
+    // Position 0 is "behind" any primary state: the cache by itself does not ask for a probe.
     const otherTimeline = new TokenCodec([SPEC_SECRET]).encode(
       { systemId: row?.id ?? '', timeline: 99, lsn: 0n },
       Date.now() - 3_600_000,
@@ -300,7 +300,7 @@ describe('двойник: токен и правда впереди мастер
     expect(probedPrimary.length).toBe(2);
   });
 
-  it('тот же токен без сдвига часов, моложе tokenTtlMs: мастер с причиной token-ahead-of-primary, не истекает', async () => {
+  it('the same token without a clock shift, younger than tokenTtlMs: the primary with the reason token-ahead-of-primary, does not expire', async () => {
     const reader = makeRouter({ clock: () => now, minProbeIntervalMs: 600_000 });
     expect((await reader.route()).role).toBe(NODE_ROLE.replica);
     const decision = await reader.route(await futureToken(Date.now()));

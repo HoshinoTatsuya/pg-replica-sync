@@ -19,10 +19,10 @@ import { untilChanged } from './testing/until-changed';
 import { waitForReplicas } from './testing/wait-for-replicas';
 
 /**
- * Жизненный цикл соединений зонда: отказ одного запроса не закрывает уже новое
- * соединение; `close()` закрывает всё и не даёт открыть снова, в том числе
- * идущим `route()`. Каждая спека в конце обрывает свои соединения на сервере:
- * код, который забыл их закрыть, краснеет утверждением, а не держит jest.
+ * The lifecycle of probe connections: a refusal of one query does not close an already new
+ * connection; `close()` closes everything and does not let it open again, including for
+ * ongoing `route()` calls. Each spec terminates its connections on the server at the end:
+ * code that forgot to close them goes red by an assertion rather than holding jest.
  */
 jest.setTimeout(60_000);
 
@@ -63,15 +63,15 @@ afterEach(async () => {
   }
 });
 
-describe('соединение зонда', () => {
-  it('потолок зонда соединение не рвёт; молчащее дольше connectTimeoutMs — рвётся, следующий запрос на новом', async () => {
+describe('the probe connection', () => {
+  it('the probe ceiling does not tear the connection; one silent longer than connectTimeoutMs is torn, the next query goes on a new one', async () => {
     const target = new URL(env.primary);
     const proxy = await FaultProxy.start({ host: target.hostname, port: Number(target.port) });
     proxies.push(proxy);
     const via = new URL(APP.primary);
     via.hostname = '127.0.0.1';
     via.port = String(proxy.port);
-    // Потолок зонда 1 с, жизни молчащего соединения — 4 с.
+    // The probe ceiling is 1 s, the lifetime of a silent connection is 4 s.
     const connection = new ProbeConnection(
       'primary',
       { connectionString: via.toString(), application_name: appName() },
@@ -91,15 +91,15 @@ describe('соединение зонда', () => {
     try {
       const first = await pid();
       expect(typeof first).toBe('number');
-      // Запрос не уложился в потолок зонда — отказ зонда, но соединение живо: после
-      // восстановления сети следующий запрос идёт на ТОМ ЖЕ сервере-процессе.
+      // The query did not fit into the probe ceiling — a probe refusal, but the connection is alive: after
+      // the network is restored the next query goes to THE SAME server process.
       proxy.freeze();
-      expect(await outcome(connection.query('SELECT 1 AS a'))).toContain('не ответил за 1000 мс');
+      expect(await outcome(connection.query('SELECT 1 AS a'))).toContain('did not answer within 1000 ms');
       proxy.thaw();
       expect(await pid()).toBe(first);
-      // Молчит дольше connectTimeoutMs — соединение снято; следующий запрос — новое.
+      // Silent longer than connectTimeoutMs — the connection is removed; the next query uses a new one.
       proxy.freeze();
-      expect(await outcome(connection.query('SELECT 1 AS b'))).toContain('не ответил за 1000 мс');
+      expect(await outcome(connection.query('SELECT 1 AS b'))).toContain('did not answer within 1000 ms');
       await sleep(3_500);
       proxy.thaw();
       const second = await pid();
@@ -110,7 +110,7 @@ describe('соединение зонда', () => {
     }
   });
 
-  it('после close() запрос — отказ сразу, соединение не открывается', async () => {
+  it('after close() a query is refused right away, the connection is not opened', async () => {
     const name = appName();
     const connection = new ProbeConnection('r1', { connectionString: APP.r1, application_name: name }, 1_000);
     await connection.query('SELECT 1');
@@ -126,7 +126,7 @@ describe('соединение зонда', () => {
   });
 });
 
-describe('close() маршрутизатора', () => {
+describe('the router close()', () => {
   const makeRouter = (
     name: string,
     options: { waitForCatchUpMs?: number; catchUpPollMs?: number } = {},
@@ -145,7 +145,7 @@ describe('close() маршрутизатора', () => {
       ...options,
     });
 
-  it('закрывает соединения зондов всех узлов', async () => {
+  it('closes the probe connections of all nodes', async () => {
     const name = appName();
     const router = makeRouter(name);
     expect((await router.route()).role).toBe(NODE_ROLE.replica);
@@ -160,10 +160,10 @@ describe('close() маршрутизатора', () => {
       primary: 0,
       r1: 0,
     });
-    await expect(router.route()).rejects.toThrow('закрыт');
+    await expect(router.route()).rejects.toThrow('is closed');
   });
 
-  it('решение «реплика», полученное до close(): confirm после — false без запроса (чтение с мастера), не исключение', async () => {
+  it('a "replica" decision obtained before close(): confirm after it is false without a query (a read from the primary), not an exception', async () => {
     const name = appName();
     const router = makeRouter(name);
     const decision = await router.route();
@@ -181,10 +181,10 @@ describe('close() маршрутизатора', () => {
     expect(router.stats().confirms).toEqual({ confirmed: 0, rejected: 1, reasons: { unavailable: 1 } });
   });
 
-  it('route(), ждущий догоняния во время close(), не открывает соединения снова и не ждёт свой потолок', async () => {
+  it('a route() waiting for catch-up during close() does not open connections again and does not wait for its ceiling', async () => {
     const name = appName();
     await setApplyDelay(env.replica1, '1h');
-    // Пауза между опросами (20 с) длиннее потолка проверки: дождаться её — красный.
+    // The pause between polls (20 s) is longer than the ceiling of the check: waiting for it is red.
     const router = makeRouter(name, { waitForCatchUpMs: 60_000, catchUpPollMs: 20_000 });
     const primary = new Pool({ connectionString: APP.primary, max: 1 });
     pools.push(primary);
@@ -204,7 +204,7 @@ describe('close() маршрутизатора', () => {
     });
     await sleep(300);
     await router.close();
-    // Без прерывания ожидание шло бы до конца паузы (20 с) — дольше потолка этой проверки.
+    // Without the interruption the wait would go until the end of the pause (20 s) — longer than the ceiling of this check.
     const decision = await untilChanged(
       async () => (polls === -1 ? null : pending),
       (value) => value === null,

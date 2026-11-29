@@ -1,8 +1,8 @@
 import { adminQuery } from './admin-query';
 
 /**
- * `recovery_min_apply_delay` реплики: WAL принимается, но коммиты применяются
- * с задержкой — реплика отстаёт, НЕ будучи на паузе. `null` — снять задержку.
+ * The `recovery_min_apply_delay` of a replica: WAL is received, but commits are applied
+ * with a delay — the replica lags WITHOUT being paused. `null` removes the delay.
  */
 export async function setApplyDelay(replicaUrl: string, delay: string | null): Promise<void> {
   await adminQuery(

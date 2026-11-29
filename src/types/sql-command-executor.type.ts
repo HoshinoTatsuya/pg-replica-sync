@@ -1,8 +1,8 @@
 /**
- * Соединение, на котором идёт транзакция записи: `pg.Client` или `pg.PoolClient`
- * (не пул — у пула COMMIT ушёл бы на случайное соединение). `command` — тег
- * ответа: у `COMMIT` транзакции с ошибкой он `ROLLBACK`. Драйвер, который тега не
- * сообщает, подходит: состояние транзакции до COMMIT проверяется отдельно.
+ * The connection on which the write transaction runs: `pg.Client` or `pg.PoolClient`
+ * (not a pool — with a pool COMMIT would go to a random connection). `command` is the answer
+ * tag: for the `COMMIT` of a transaction with an error it is `ROLLBACK`. A driver that does not report the tag
+ * fits: the transaction state before COMMIT is checked separately.
  */
 export interface SqlCommandExecutor {
   query(

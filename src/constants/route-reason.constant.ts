@@ -1,30 +1,30 @@
 import { deepFreeze } from '../deep-freeze';
 
 /**
- * Почему чтение ушло туда, куда ушло. Значение — метка метрики: словарь
- * закрытый, каждая причина ухода на мастер называется отдельно, чтобы «реплики
- * отстают» отличалось от «токен испорчен» и от «не смогли определить».
+ * Why the read went where it went. The value is a metric label: the dictionary
+ * is closed, each reason for going to the primary is named separately, so that "the replicas
+ * lag" differs from "the token is broken" and from "could not determine".
  */
 export const ROUTE_REASON = {
-  /** Реплика догнала позицию токена. */
+  /** The replica caught up with the token position. */
   replicaCaughtUp: 'replica-caught-up',
-  /** Без токена: отставание реплики в потолке. */
+  /** Without a token: the replica lag is within the ceiling. */
   replicaWithinLag: 'replica-within-lag',
-  /** Реплик не задано. */
+  /** No replicas are configured. */
   noReplicas: 'no-replicas',
-  /** Токен не разбирается: не та форма, не та подпись, слишком длинный. */
+  /** The token does not parse: the wrong form, the wrong signature, too long. */
   tokenInvalid: 'token-invalid',
-  /** Токен выдан без позиции (позицию после записи определить не смогли). */
+  /** The token was issued without a position (the position after the write could not be determined). */
   tokenUnresolved: 'token-unresolved',
-  /** Токен с другой линии времени, чем у мастера: был failover. */
+  /** The token is from another timeline than the primary's: there was a failover. */
   tokenOtherTimeline: 'token-other-timeline',
-  /** Позиция токена впереди мастера той же линии времени. */
+  /** The token position is ahead of the primary on the same timeline. */
   tokenAheadOfPrimary: 'token-ahead-of-primary',
-  /** Токен выдан другим кластером (system identifier не совпал). */
+  /** The token was issued by another cluster (the system identifier did not match). */
   tokenForeign: 'token-foreign',
-  /** Ни одна реплика не подошла; почему каждая — в `excluded`. */
+  /** No replica fitted; why each did not is in `excluded`. */
   noReplicaEligible: 'no-replica-eligible',
-  /** Без токена: позицию или линию времени мастера определить не смогли. */
+  /** Without a token: the primary position or timeline could not be determined. */
   primaryStateUnknown: 'primary-state-unknown',
 } as const;
 deepFreeze(ROUTE_REASON);

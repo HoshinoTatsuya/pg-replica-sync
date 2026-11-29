@@ -16,10 +16,10 @@ import { TransactionNotCommittedError } from './transaction-not-committed.error'
 import { TransactionNotOpenError } from './transaction-not-open.error';
 
 /**
- * Позиция токена на настоящем мастере: не меньше конца COMMIT и при
- * `synchronous_commit = off`; COMMIT и токен одним вызовом; токен на
- * простаивающем мастере сразу после переключения сегмента реплика проходит без
- * ожидания чужой записи WAL.
+ * The token position on a real primary: not smaller than the end of COMMIT, also with
+ * `synchronous_commit = off`; COMMIT and the token in one call; a token on an
+ * idle primary right after a segment switch is passed by the replica without
+ * waiting for someone else's WAL record.
  */
 jest.setTimeout(60_000);
 
@@ -51,7 +51,7 @@ const pool = (): Pool => {
 const lsnOf = (token: string): bigint => {
   const decoded = new TokenCodec([SPEC_SECRET]).decode(token);
   if (decoded.kind !== 'position') {
-    throw new Error(`токен без позиции: ${decoded.kind}`);
+    throw new Error(`a token without a position: ${decoded.kind}`);
   }
   return decoded.position.lsn;
 };
@@ -65,8 +65,8 @@ afterEach(async () => {
   await Promise.all(pools.splice(0).map((created) => created.end()));
 });
 
-describe('позиция токена', () => {
-  it('synchronous_commit = off: каждый токен не меньше позиции вставки сразу после COMMIT (а значит, конца COMMIT)', async () => {
+describe('the token position', () => {
+  it('synchronous_commit = off: each token is not smaller than the insert position right after COMMIT (and therefore the end of COMMIT)', async () => {
     const router = makeRouter();
     const client = await pool().connect();
     const below: string[] = [];
@@ -81,7 +81,7 @@ describe('позиция токена', () => {
         const floor = tokenLsn(parseLsn(after?.lsn ?? ''), LAYOUT);
         const token = lsnOf(await router.issueToken(client));
         if (token < floor) {
-          below.push(`${i}: токен ${token} < ${floor}`);
+          below.push(`${i}: token ${token} < ${floor}`);
         }
       }
     } finally {
@@ -90,7 +90,7 @@ describe('позиция токена', () => {
     expect(below).toEqual([]);
   });
 
-  it('COMMIT и токен одним вызовом: запись видна на реплике, выбранной по токену', async () => {
+  it('COMMIT and the token in one call: the write is visible on the replica chosen by the token', async () => {
     const router = makeRouter();
     const client = await pool().connect();
     let token: string;
@@ -111,7 +111,7 @@ describe('позиция токена', () => {
     expect(row?.found).toBe(true);
   });
 
-  it('закрытый маршрутизатор (выключение): шаблон README — COMMIT прошёл, токен «только мастер», следующий из пула без чужой транзакции', async () => {
+  it('a closed router (shutdown): the README pattern — COMMIT went through, a "primary only" token, the next one from the pool without someone else\'s transaction', async () => {
     const router = makeRouter();
     await router.close();
     const shared = pool();
@@ -134,14 +134,14 @@ describe('позиция токена', () => {
         await next.query<{ open: boolean }>('SELECT pg_current_xact_id_if_assigned() IS NOT NULL AS open')
       ).rows;
       expect(state?.open).toBe(false);
-      // Запись закоммичена САМИМ вызовом, а не чужим COMMIT следующего из пула.
+      // The write is committed BY THE CALL ITSELF, not by someone else's COMMIT of the next one from the pool.
       expect((await next.query(`SELECT 1 FROM ${table} WHERE id = 20`)).rowCount).toBe(1);
     } finally {
       next.release();
     }
   });
 
-  it('обёртка слоя доступа переносит отказ драйвера в cause: транзакция в ошибке опознана и завершена — пул не отравлен', async () => {
+  it('a wrapper of the access layer moves the driver refusal into cause: a transaction in error is recognised and finished — the pool is not poisoned', async () => {
     const router = makeRouter();
     const shared = pool();
     const client = await shared.connect();
@@ -150,7 +150,7 @@ describe('позиция токена', () => {
         try {
           return await client.query(text);
         } catch (error) {
-          throw new Error(`слой доступа: ${(error as Error).message}`, { cause: error });
+          throw new Error(`access layer: ${(error as Error).message}`, { cause: error });
         }
       },
     };
@@ -171,7 +171,7 @@ describe('позиция токена', () => {
     }
   });
 
-  it('транзакция в ошибке: завершается ROLLBACK — отказ, записи нет, соединение снова годно', async () => {
+  it('a transaction in error: it is finished with ROLLBACK — a refusal, there is no write, the connection is usable again', async () => {
     const router = makeRouter();
     const client = await pool().connect();
     try {
@@ -185,7 +185,7 @@ describe('позиция токена', () => {
     }
   });
 
-  it('пул, обёртка над пулом и соединение без BEGIN: транзакции на этом соединении нет — отказ, COMMIT не отправлен, транзакция записи цела', async () => {
+  it('a pool, a wrapper over a pool and a connection without BEGIN: there is no transaction on this connection — a refusal, COMMIT is not sent, the write transaction is intact', async () => {
     const router = makeRouter();
     const shared = pool();
     const writer = await pool().connect();
@@ -194,19 +194,19 @@ describe('позиция токена', () => {
       await writer.query(`INSERT INTO ${table} (id) VALUES (4)`);
       const wrapper = { query: (text: string) => shared.query(text) };
       await expect(router.commitAndIssueToken(wrapper)).rejects.toThrow(TransactionNotOpenError);
-      // Пул тип отвергает (NotAPool); в рантайме — тот же отказ, если тип обошли.
+      // The type rejects a pool (NotAPool); at runtime it is the same refusal if the type is bypassed.
       await expect(router.commitAndIssueToken(shared as never)).rejects.toThrow(TransactionNotOpenError);
-      // Транзакция записи по-прежнему открыта, и запись снаружи не видна.
+      // The write transaction is still open, and the write is not visible from outside.
       expect(
         (await writer.query<{ open: boolean }>('SELECT pg_current_xact_id_if_assigned() IS NOT NULL AS open'))
           .rows[0]?.open,
       ).toBe(true);
       expect((await shared.query(`SELECT 1 FROM ${table} WHERE id = 4`)).rowCount).toBe(0);
-      // Настоящий клиент транзакции — токен, и запись видна.
+      // A real transaction client — a token, and the write is visible.
       const token = await router.commitAndIssueToken(writer);
       expect(new TokenCodec([SPEC_SECRET]).decode(token).kind).toBe('position');
       expect((await shared.query(`SELECT 1 FROM ${table} WHERE id = 4`)).rowCount).toBe(1);
-      // Запись без BEGIN — транзакционного блока нет: отказ (для неё — issueToken).
+      // A write without BEGIN — there is no transaction block: a refusal (for it — issueToken).
       await writer.query(`INSERT INTO ${table} (id) VALUES (5)`);
       await expect(router.commitAndIssueToken(writer)).rejects.toThrow(TransactionNotOpenError);
     } finally {
@@ -214,7 +214,7 @@ describe('позиция токена', () => {
     }
   });
 
-  it('законные двойники: транзакция без записи и транзакция со своей точкой сохранения — токен с позицией', async () => {
+  it('legitimate twins: a transaction without a write and a transaction with its own savepoint — a token with a position', async () => {
     const router = makeRouter();
     const client = await pool().connect();
     try {
@@ -240,14 +240,14 @@ describe('позиция токена', () => {
     }
   });
 
-  it('простаивающий мастер сразу после переключения сегмента: токен без новой записи реплика проходит за 3 с', async () => {
+  it('an idle primary right after a segment switch: the replica passes a token without a new write within 3 s', async () => {
     const router = makeRouter();
     await adminQuery(env.primary, `INSERT INTO ${table} (id) VALUES (3)`);
     await adminQuery(env.primary, 'SELECT pg_switch_wal()');
     const token = lsnOf(await router.issueToken(pool()));
-    // Без сведения к границе страницы токен стоял бы за заголовком сегмента (+40 байт),
-    // где записи нет, и реплика проходила бы его только со следующей записью WAL
-    // (фоновый снимок транзакций — раз в 15 с, и только если мастер не простаивал).
+    // Without reducing to the page boundary the token would stand behind the segment header (+40 bytes),
+    // where there is no record, and the replica would pass it only with the next WAL record
+    // (a background snapshot of transactions — once per 15 s, and only if the primary was not idle).
     await waitForReplay(env.replica1, token, 3_000);
   });
 });

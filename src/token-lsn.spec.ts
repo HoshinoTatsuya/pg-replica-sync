@@ -7,22 +7,22 @@ const LAYOUT_8 = { maxAlign: 8, blockSize: BLOCK, segmentSize: SEGMENT };
 const LAYOUT_4 = { maxAlign: 4, blockSize: BLOCK, segmentSize: SEGMENT };
 
 /**
- * Позиция вставки сразу за заголовком страницы WAL сводится к границе
- * страницы — концу последней записи, который реплика воспроизводит; любая
- * другая позиция — как есть.
+ * An insert position right after a WAL page header is reduced to the page
+ * boundary — the end of the last record, which the replica replays; any
+ * other position stays as is.
  */
-describe('позиция токена по позиции вставки', () => {
-  it('сразу за длинным заголовком первой страницы сегмента (40 байт) — начало сегмента', () => {
+describe('the token position by the insert position', () => {
+  it('right after the long header of the first page of a segment (40 bytes) — the segment start', () => {
     expect(tokenLsn(parseLsn('0/5000028'), LAYOUT_8)).toBe(parseLsn('0/5000000'));
     expect(tokenLsn(parseLsn('1/28'), LAYOUT_8)).toBe(parseLsn('1/0'));
   });
 
-  it('сразу за коротким заголовком страницы (24 байта) — граница страницы', () => {
+  it('right after a short page header (24 bytes) — the page boundary', () => {
     expect(tokenLsn(parseLsn('0/5002018'), LAYOUT_8)).toBe(parseLsn('0/5002000'));
     expect(tokenLsn(parseLsn('0/5FFE018'), LAYOUT_8)).toBe(parseLsn('0/5FFE000'));
   });
 
-  it('позиция внутри записи или после неё — как есть', () => {
+  it('a position inside a record or after it — as is', () => {
     for (const lsn of [
       '0/5000029',
       '0/5000030',
@@ -36,28 +36,28 @@ describe('позиция токена по позиции вставки', () =>
     }
   });
 
-  it('24 байта от начала СЕГМЕНТА — внутри длинного заголовка, не короткий: как есть', () => {
+  it('24 bytes from the start of a SEGMENT are inside the long header, not a short one: as is', () => {
     expect(tokenLsn(parseLsn('0/5000018'), LAYOUT_8)).toBe(parseLsn('0/5000018'));
   });
 
-  it('выравнивание 4 (32-битная сборка): заголовки 20 и 36 байт', () => {
+  it('alignment 4 (a 32-bit build): headers of 20 and 36 bytes', () => {
     expect(tokenLsn(parseLsn('0/5000024'), LAYOUT_4)).toBe(parseLsn('0/5000000'));
     expect(tokenLsn(parseLsn('0/5002014'), LAYOUT_4)).toBe(parseLsn('0/5002000'));
     expect(tokenLsn(parseLsn('0/5002018'), LAYOUT_4)).toBe(parseLsn('0/5002018'));
     expect(tokenLsn(parseLsn('0/5000028'), LAYOUT_4)).toBe(parseLsn('0/5000028'));
   });
 
-  it('раскладка не определилась или выравнивание не 4 и не 8 — как есть (ошибка в сторону мастера)', () => {
+  it('the layout was not determined or the alignment is neither 4 nor 8 — as is (an error on the side of the primary)', () => {
     expect(tokenLsn(parseLsn('0/5000028'), null)).toBe(parseLsn('0/5000028'));
     expect(tokenLsn(parseLsn('0/5000028'), { ...LAYOUT_8, maxAlign: 16 })).toBe(parseLsn('0/5000028'));
     expect(tokenLsn(parseLsn('0/5002018'), { ...LAYOUT_8, maxAlign: 2 })).toBe(parseLsn('0/5002018'));
   });
 
-  it('другие размеры страницы и сегмента — по раскладке сервера', () => {
+  it('other page and segment sizes — by the server layout', () => {
     const layout = { maxAlign: 8, blockSize: 32_768, segmentSize: 64 * 1024 * 1024 };
     expect(tokenLsn(parseLsn('0/4000028'), layout)).toBe(parseLsn('0/4000000'));
     expect(tokenLsn(parseLsn('0/4008018'), layout)).toBe(parseLsn('0/4008000'));
-    // 8 КиБ — не граница страницы при странице 32 КиБ.
+    // 8 KiB is not a page boundary with a 32 KiB page.
     expect(tokenLsn(parseLsn('0/4002018'), layout)).toBe(parseLsn('0/4002018'));
   });
 });

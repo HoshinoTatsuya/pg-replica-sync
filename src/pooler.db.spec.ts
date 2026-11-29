@@ -10,9 +10,9 @@ import { SPEC_SECRET } from './testing/spec-secret';
 import { waitForReplicas } from './testing/wait-for-replicas';
 
 /**
- * Пулер в режиме transaction (pgbouncer над двумя репликами, одна отстаёт
- * задержкой применения): к серверу привязана только транзакция. Рецепт README —
- * `confirm` первым запросом ВНУТРИ читающей транзакции и чтение в ней же.
+ * A pooler in transaction mode (pgbouncer over two replicas, one lags
+ * with an apply delay): only a transaction is bound to a server. The README recipe is
+ * `confirm` as the first query INSIDE the reading transaction and the read in the same transaction.
  */
 jest.setTimeout(60_000);
 
@@ -30,7 +30,7 @@ const pool = (url: string, max: number): Pool => {
   return created;
 };
 
-/** Экземпляр сервера, на котором выполнилась транзакция (момент старта postmaster). */
+/** The server instance on which the transaction ran (the postmaster start moment). */
 const serverOf = async (client: PoolClient): Promise<string> =>
   (
     await client.query<{ started: string }>(
@@ -39,11 +39,11 @@ const serverOf = async (client: PoolClient): Promise<string> =>
   ).rows[0]?.started ?? '';
 
 /**
- * Серверные соединения pgbouncer открываются по требованию: один клиент без
- * конкуренции получил бы одно соединение и один сервер навсегда. Четыре
- * одновременные транзакции открывают четыре (хосты — по кругу), дальше
- * простаивающие отдаются по очереди (server_round_robin) — транзакции идут на
- * оба сервера.
+ * pgbouncer server connections are opened on demand: one client without
+ * contention would get one connection and one server forever. Four
+ * concurrent transactions open four (the hosts round-robin), after that
+ * idle ones are handed out in turn (server_round_robin) — the transactions go to
+ * both servers.
  */
 const warmUp = async (): Promise<void> => {
   const warm = new Pool({ connectionString: env.bouncerTx, max: 4 });
@@ -77,8 +77,8 @@ afterEach(async () => {
   await Promise.all(pools.splice(0).map((created) => created.end()));
 });
 
-describe('пулер в режиме transaction над несколькими репликами', () => {
-  it('контроль: транзакции одного клиента пулера попадают на разные серверы', async () => {
+describe('a pooler in transaction mode over several replicas', () => {
+  it('control: the transactions of one pooler client get to different servers', async () => {
     await warmUp();
     const bouncer = pool(env.bouncerTx, 1);
     const client = await bouncer.connect();
@@ -95,16 +95,16 @@ describe('пулер в режиме transaction над несколькими �
     expect(servers.size).toBe(2);
   });
 
-  it('confirm первым запросом в читающей транзакции, чтение в ней же: каждое подтверждённое чтение видит запись, отставший сервер отклонён', async () => {
+  it('confirm as the first query in the reading transaction, the read in the same one: each confirmed read sees the write, the lagging server is rejected', async () => {
     await setApplyDelay(env.replica2, '1h');
     await warmUp();
     const bouncer = pool(env.bouncerTx, 1);
     const primary = pool(APP.primary, 2);
     const router = new ReplicaRouter<Pool>({
       primary: { name: 'primary', connection: APP.primary, target: primary },
-      // Зонд — напрямую к догнавшей реплике: решение «реплика» не зависит от того, на какой
-      // сервер пулер отдал транзакцию зонда (иначе чётность очереди серверов могла бы отдавать
-      // зонд всегда отставшей). Предмет проверки — confirm на соединении чтения через пулер.
+      // The probe goes directly to the replica that caught up: the "replica" decision does not depend on which
+      // server the pooler gave the probe transaction to (otherwise the parity of the server queue could always give
+      // the probe the lagging one). The subject of the check is confirm on the read connection through the pooler.
       replicas: [{ name: 'ro', connection: APP.r1, target: bouncer, balanced: true }],
       secrets: [SPEC_SECRET],
     });
@@ -142,7 +142,7 @@ describe('пулер в режиме transaction над несколькими �
     }
     expect(reads.map((read) => read.seen)).toEqual(Array.from({ length: 20 }, () => true));
     expect(router.stats().reads).toEqual({ replica: 20, primary: 0 });
-    // Транзакции чтения попадали на оба сервера: часть подтверждена, часть отклонена.
+    // The read transactions got to both servers: some are confirmed, some are rejected.
     expect(reads.filter((read) => read.confirmed).length).toBeGreaterThanOrEqual(3);
     expect(reads.filter((read) => !read.confirmed).length).toBeGreaterThanOrEqual(3);
   });

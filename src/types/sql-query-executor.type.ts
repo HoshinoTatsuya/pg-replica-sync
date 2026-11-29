@@ -1,7 +1,7 @@
 /**
- * Чем выполнить запрос: `pg.Client`, `pg.PoolClient`, `pg.Pool` — или что угодно
- * с той же формой. Структурно, чтобы вторая копия `pg` в монорепозитории
- * подходила так же.
+ * What to run a query with: `pg.Client`, `pg.PoolClient`, `pg.Pool` — or anything
+ * of the same shape. Structurally, so that a second copy of `pg` in a monorepo
+ * fits the same way.
  */
 export interface SqlQueryExecutor {
   query(text: string): Promise<{ readonly rows: readonly unknown[] }>;

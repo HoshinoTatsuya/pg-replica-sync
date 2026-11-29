@@ -1,8 +1,8 @@
 /**
- * Наименьший период байтов: наименьшее `p ≥ 1`, при котором `bytes[i] === bytes[i % p]`
- * для всех i (`bytes.length`, если короче не нашлось). Префикс-функция
- * Кнута — Морриса — Пратта: O(n). Прежний перебор периодов был O(n²) — ключ
- * 64 КБ проверялся 10 с, и длинный ключ из настройки вешал старт процесса.
+ * The smallest period of the bytes: the smallest `p ≥ 1` for which `bytes[i] === bytes[i % p]`
+ * for all i (`bytes.length` if no shorter one was found). The Knuth–Morris–Pratt
+ * prefix function: O(n). The previous enumeration of periods was O(n²) — a key of
+ * 64 KB was checked for 10 s, and a long key from the configuration hung the process startup.
  */
 export function smallestPeriod(bytes: Uint8Array): number {
   const n = bytes.length;

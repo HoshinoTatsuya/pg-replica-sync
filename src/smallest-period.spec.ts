@@ -2,7 +2,7 @@ import { randomBytes } from 'node:crypto';
 
 import { smallestPeriod } from './smallest-period';
 
-/** Сверка с определением «`b[i] === b[i % p]` для всех i» перебором — на всех строках до длины 9 над {a, b}. */
+/** A check against the definition "`b[i] === b[i % p]` for all i" by brute force — on all strings up to length 9 over {a, b}. */
 const byDefinition = (bytes: Buffer): number => {
   for (let period = 1; period < bytes.length; period += 1) {
     if (bytes.every((byte, index) => byte === bytes[index % period])) {
@@ -12,8 +12,8 @@ const byDefinition = (bytes: Buffer): number => {
   return bytes.length;
 };
 
-describe('наименьший период', () => {
-  it('совпадает с определением на каждой строке до длины 9 над двумя символами', () => {
+describe('the smallest period', () => {
+  it('equals the definition on every string up to length 9 over two characters', () => {
     let checked = 0;
     for (let length = 1; length <= 9; length += 1) {
       for (let mask = 0; mask < 2 ** length; mask += 1) {
@@ -25,14 +25,14 @@ describe('наименьший период', () => {
     expect(checked).toBe(1_022);
   });
 
-  it('пустой ключ — 0, без периода — длина, неполный последний повтор — период', () => {
+  it('an empty key gives 0, without a period — the length, an incomplete last repetition — the period', () => {
     expect(smallestPeriod(Buffer.alloc(0))).toBe(0);
     expect(smallestPeriod(Buffer.from('abcd'))).toBe(4);
     expect(smallestPeriod(Buffer.from('abcab'))).toBe(3);
   });
 
-  it('линейна: на 4096 случайных байтах — не больше 4n чтений байта (перебор периодов — ≈ n²/2)', () => {
-    // Обычный массив за прокси: и индексы, и обобщённые методы массива читают байты через get — счёт полный.
+  it('is linear: on 4096 random bytes — no more than 4n byte reads (enumerating periods is ≈ n²/2)', () => {
+    // A plain array behind a proxy: both indexes and generic array methods read bytes through get — the count is complete.
     const bytes = Array.from(randomBytes(4_096));
     let reads = 0;
     const counted = new Proxy(bytes, {
