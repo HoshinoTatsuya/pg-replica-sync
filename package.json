@@ -1,6 +1,6 @@
 {
   "name": "@hoshinotatsuya/pg-replica-sync",
-  "version": "0.3.0",
+  "version": "0.3.1",
   "description": "Read-your-writes reads from PostgreSQL replicas by WAL position: a signed position token after a write, only a caught-up replica of the same cluster and timeline, otherwise the primary; a lag ceiling without a token, a bounded state cache, and the primary whenever anything cannot be established.",
   "keywords": [
     "postgres",

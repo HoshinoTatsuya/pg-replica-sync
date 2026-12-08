@@ -286,7 +286,7 @@ Fails toward the primary:
 ## Compatibility
 
 - Node.js ≥ 24.
-- PostgreSQL 15, 16, 17, 18 (the full suite runs on each, `PG_TEST_IMAGE`). Older versions are not supported.
+- PostgreSQL 15, 16, 17, 18, 19 (the full suite runs on each, `PG_TEST_IMAGE`). Older versions are not supported.
 - Load balancing checked with PgBouncer 1.26 in transaction mode over two replicas.
 - `pg` 8.18+.
 
@@ -302,7 +302,7 @@ pnpm build
 ```
 
 `pnpm test` starts **real streaming replication** (`scripts/with-replication.sh`): a primary with a WAL archive,
-three replicas of `postgres:17-alpine` (`PG_TEST_IMAGE` for another; 15, 16 and 18 are tested) via
+three replicas of `postgres:17-alpine` (`PG_TEST_IMAGE` for another; 15, 16, 18 and 19 are tested) via
 `pg_basebackup -R` with physical slots, a cascading replica, an archive-only replica and PgBouncer in transaction
 mode over the first two (`PG_BOUNCER_IMAGE`, pinned by digest). The application role `app` (`pg_monitor`, no
 superuser) routes and reads; pause, apply delay, stopping the WAL receiver and promotion are done as superuser.

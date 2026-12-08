@@ -4,6 +4,11 @@ All notable changes to this package are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the package uses
 [Semantic Versioning](https://semver.org/) (before 1.0 a breaking change bumps the minor version).
 
+## 0.3.1 — 2026-12-08
+
+- PostgreSQL 19 is supported: the full suite (streaming replication, cascading and archive-only replicas,
+  PgBouncer 1.26.1 in transaction mode) passes on 19.0, and the CI matrix adds 19. No code changes.
+
 ## 0.3.0 — 2026-11-29
 
 - **Breaking for anyone matching message text:** all error messages (`InvalidReplicaSyncOptionsError`,

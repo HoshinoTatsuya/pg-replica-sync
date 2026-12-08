@@ -17,7 +17,7 @@
 #   ONLY through the WAL archive (restore_command, without primary_conninfo): the primary archives
 #   segments into a shared volume.
 # All seven addresses already set (an own topology) — docker is not needed.
-# PG_TEST_IMAGE is the postgres image (postgres:17-alpine by default; 15–18 are supported),
+# PG_TEST_IMAGE is the postgres image (postgres:17-alpine by default; 15–19 are supported),
 #   PG_BOUNCER_IMAGE is the pgbouncer image; by default the digest it was checked on is pinned
 #   (PgBouncer 1.26.1): a floating tag would change pgbouncer under the specs unnoticed.
 # PG_REPLICATION_BIND / PG_REPLICATION_HOST are where to publish the ports and at which
